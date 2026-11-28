@@ -48,6 +48,9 @@ export async function POST(
       productName: string;
       unitPrice: number;
       quantity: number;
+      status: string;
+      note: string | null;
+      payerName: string | null;
     }> = [];
 
     if (isPartialPay) {
@@ -61,6 +64,10 @@ export async function POST(
             productName: item.productName,
             unitPrice: item.unitPrice,
             quantity: qty,
+            // Zachovat stav, poznámku a hosta – kvůli kopii účtenky a vrácení při stornu
+            status: item.status,
+            note: item.note,
+            payerName: item.payerName,
           });
         }
       }

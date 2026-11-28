@@ -23,7 +23,12 @@ interface OrderItem {
   quantity: number;
   status?: string;
   note?: string | null;
+  payerName?: string | null; // host u stolu (oddělený účet); null = společné
 }
+
+// Filtr hostů nad seznamem položek
+const GUEST_ALL = "__all__";
+const GUEST_SHARED = "__shared__";
 
 interface Order {
   id: number;
@@ -89,10 +94,7 @@ export default function TableDetailPage() {
   const [favoriteIds, setFavoriteIds] = useState<number[]>([]); // <- stačí mít pouze zde
 
   // Stavy pro Přesun stolu
-  const [isTransferModalOpen, setIsTransferModalOpen] = useState(false);
   const [allTables, setAllTables] = useState<any[]>([]);
-  const [selectedTargetTable, setSelectedTargetTable] = useState<number | null>(null);
-  const [isTransferring, setIsTransferring] = useState(false);
 
   // Stavy pro Rezervaci
   const [isReserveModalOpen, setIsReserveModalOpen] = useState(false);
@@ -107,6 +109,17 @@ export default function TableDetailPage() {
   const [customAmount, setCustomAmount] = useState("");
   const [customName, setCustomName] = useState("");
   const [isAddingCustom, setIsAddingCustom] = useState(false);
+
+  // Oddělené účty hostů u jednoho stolu
+  const [guestFilter, setGuestFilter] = useState<string>(GUEST_ALL);
+  const [extraGuests, setExtraGuests] = useState<string[]>([]); // přidaní hosté zatím bez položek
+  const [isGuestModalOpen, setIsGuestModalOpen] = useState(false);
+  const [newGuestName, setNewGuestName] = useState("");
+
+  // Přesun vybraných položek (jinému hostovi nebo na jiný stůl)
+  const [isMoveModalOpen, setIsMoveModalOpen] = useState(false);
+  const [moveGuestName, setMoveGuestName] = useState("");
+  const [isMoving, setIsMoving] = useState(false);
 
   const loadData = async () => {
     try {
@@ -166,29 +179,6 @@ export default function TableDetailPage() {
       .catch(() => { });
   }, [tableId]);
 
-  const handleTransfer = async () => {
-    if (!selectedTargetTable) return;
-    try {
-      setIsTransferring(true);
-      const res = await fetch(`/api/tables/${tableId}/transfer`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ targetTableId: selectedTargetTable }),
-      });
-      if (res.ok) {
-        setIsTransferModalOpen(false);
-        router.push(`/tables/${selectedTargetTable}`);
-      } else {
-        const err = await res.json();
-        alert(err.error || "Chyba při přesunu");
-      }
-    } catch {
-      alert("Chyba spojení");
-    } finally {
-      setIsTransferring(false);
-    }
-  };
-
   const handleSaveReservation = async (isReserved: boolean) => {
     try {
       setIsReserving(true);
@@ -236,7 +226,30 @@ export default function TableDetailPage() {
 
   const currentOrder = table?.orders?.[0] || null;
   const rawItems = currentOrder?.items || [];
-  const servedItems = useMemo(() => rawItems, [rawItems]);
+
+  // Hosté u stolu = jména z položek + ručně přidaní (zatím bez položek)
+  const guests = useMemo(() => {
+    const names = rawItems.map((i) => i.payerName).filter((n): n is string => !!n);
+    return Array.from(new Set([...names, ...extraGuests]));
+  }, [rawItems, extraGuests]);
+
+  // Jméno hosta, kterému se teď píšou nové položky (null = společné)
+  const activeGuestName =
+    guestFilter === GUEST_ALL || guestFilter === GUEST_SHARED ? null : guestFilter;
+
+  // Položky zobrazené v seznamu podle vybraného hosta
+  const servedItems = useMemo(() => {
+    if (guestFilter === GUEST_ALL) return rawItems;
+    if (guestFilter === GUEST_SHARED) return rawItems.filter((i) => !i.payerName);
+    return rawItems.filter((i) => i.payerName === guestFilter);
+  }, [rawItems, guestFilter]);
+
+  const tableTotalSum = rawItems.reduce((acc, i) => acc + i.unitPrice * i.quantity, 0);
+
+  const guestTotal = (name: string | null) =>
+    rawItems
+      .filter((i) => (name === null ? !i.payerName : i.payerName === name))
+      .reduce((acc, i) => acc + i.unitPrice * i.quantity, 0);
 
   // Seřazení kategorií
   const sortedCategories = useMemo(() => {
@@ -365,13 +378,74 @@ export default function TableDetailPage() {
       const res = await fetch(`/api/tables/${tableId}/items`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ productId, quantity: 1 }),
+        body: JSON.stringify({ productId, quantity: 1, payerName: activeGuestName }),
       });
       if (res.ok) {
         await loadData();
       }
     } catch (e) {
       console.error("Chyba při přidávání položky:", e);
+    }
+  };
+
+  // +1 kus ke konkrétní položce na účtu (zachová hosta i poznámku)
+  const handleIncrementItem = async (item: OrderItem) => {
+    if (item.productId !== null) {
+      setHighlightedProductId(item.productId);
+      setTimeout(() => setHighlightedProductId(null), 1000);
+    }
+    try {
+      const res = await fetch(`/api/order-items/${item.id}/add`, { method: "POST" });
+      if (res.ok) await loadData();
+    } catch (e) {
+      console.error("Chyba při přičtení položky:", e);
+    }
+  };
+
+  // Přidání hosta (oddělený účet) a přepnutí na něj
+  const handleAddGuest = () => {
+    const name = newGuestName.trim().slice(0, 30);
+    if (!name) return;
+    if (!guests.includes(name)) setExtraGuests((prev) => [...prev, name]);
+    setGuestFilter(name);
+    setNewGuestName("");
+    setIsGuestModalOpen(false);
+  };
+
+  // Přesun vybraných kusů jinému hostovi u stolu, nebo na jiný stůl
+  const handleMoveItems = async (target: { tableId?: number; payerName?: string | null }) => {
+    const items = Object.entries(splitSelected)
+      .filter(([, qty]) => qty > 0)
+      .map(([id, qty]) => ({ itemId: Number(id), quantity: qty }));
+    if (items.length === 0 || isMoving) return;
+    setIsMoving(true);
+    try {
+      const res = await fetch(`/api/tables/${tableId}/move-items`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          items,
+          ...(target.tableId !== undefined
+            ? { targetTableId: target.tableId }
+            : { targetPayerName: target.payerName ?? null }),
+        }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        alert(err.error || "Chyba při přesunu položek");
+        return;
+      }
+      setIsMoveModalOpen(false);
+      setSplitMode(false);
+      setSplitSelected({});
+      if (target.tableId === undefined && target.payerName) {
+        if (!guests.includes(target.payerName)) setExtraGuests((prev) => [...prev, target.payerName!]);
+      }
+      await loadData();
+    } catch {
+      alert("Chyba spojení se serverem");
+    } finally {
+      setIsMoving(false);
     }
   };
 
@@ -399,7 +473,7 @@ export default function TableDetailPage() {
       const res = await fetch(`/api/tables/${tableId}/items`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ customAmount: amount, customName: customName.trim() }),
+        body: JSON.stringify({ customAmount: amount, customName: customName.trim(), payerName: activeGuestName }),
       });
       if (res.ok) {
         setIsCustomModalOpen(false);
@@ -479,25 +553,30 @@ export default function TableDetailPage() {
         unitPrice: i.unitPrice,
       }));
 
+    // Účet hosta / společný: jméno na účtence
+    const guestLabel =
+      guestFilter === GUEST_ALL ? "" : guestFilter === GUEST_SHARED ? " – společné" : ` – ${guestFilter}`;
+
     // 2. OKAMŽITÝ TISK: Odešleme do tiskárny hned bez čekání na server!
     printReceiptViaRawBT({
-      tableName: table?.name || `Stůl ${tableId}`,
+      tableName: (table?.name || `Stůl ${tableId}`) + guestLabel,
       items: itemsToPrint,
       totalAmount: currentPayAmount,
       paymentMethod: method,
     });
 
     try {
-      const splitItemsArray = Object.entries(splitSelected)
-        .filter(([_, qty]) => qty > 0)
-        .map(([id, qty]) => ({ itemId: Number(id), quantity: qty }));
+      // Při vybraném hostovi se platí jen jeho položky (celé kusy)
+      const splitItemsArray = splitMode
+        ? Object.entries(splitSelected)
+          .filter(([_, qty]) => qty > 0)
+          .map(([id, qty]) => ({ itemId: Number(id), quantity: qty }))
+        : servedItems.map((i) => ({ itemId: i.id, quantity: i.quantity }));
 
-      const payload = splitMode
-        ? {
-          paymentMethod: method,
-          splitItems: splitItemsArray,
-        }
-        : { paymentMethod: method };
+      const payload =
+        splitMode || guestFilter !== GUEST_ALL
+          ? { paymentMethod: method, splitItems: splitItemsArray }
+          : { paymentMethod: method };
 
       // 3. Zápis do databáze běží souběžně
       const res = await fetch(`/api/tables/${tableId}/pay`, {
@@ -508,9 +587,15 @@ export default function TableDetailPage() {
 
       if (res.ok) {
         setIsPayModalOpen(false);
-        const wasFullPay = !splitMode || splitSum === totalAccountSum;
+        // Celý stůl zaplacen -> zpět na mapu; jinak zůstat (další hosté / zbytek)
+        const wasFullPay = currentPayAmount === tableTotalSum;
         setSplitMode(false);
         setSplitSelected({});
+        if (!splitMode && guestFilter !== GUEST_ALL) {
+          // Host zaplatil svůj účet – zmizí ze seznamu hostů
+          setExtraGuests((prev) => prev.filter((g) => g !== guestFilter));
+          setGuestFilter(GUEST_ALL);
+        }
 
         if (wasFullPay) {
           router.push(mapBackUrl);
@@ -570,12 +655,18 @@ export default function TableDetailPage() {
               📅 {table?.status === "reserved" ? "Rezervováno" : "Rezervace"}
             </button>
 
-            {/* Tlačítko Přesunout stůl */}
+            {/* Tlačítko Přesunout: zapne výběr položek, pak se vybrané přesunou */}
             <button
               type="button"
-              onClick={() => setIsTransferModalOpen(true)}
-              disabled={servedItems.length === 0}
-              className="rounded-xl bg-slate-100 hover:bg-slate-200 disabled:opacity-40 px-3 py-2 text-xs sm:text-sm font-black text-slate-700 transition active:scale-95 cursor-pointer shadow-xs"
+              onClick={() => {
+                setSplitMode(true);
+                setSplitSelected({});
+              }}
+              disabled={rawItems.length === 0}
+              className={`rounded-xl px-3 py-2 text-xs sm:text-sm font-black transition active:scale-95 cursor-pointer shadow-xs disabled:opacity-40 ${splitMode
+                ? "bg-sky-600 text-white hover:bg-sky-500"
+                : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                }`}
             >
               🔀 Přesunout
             </button>
@@ -583,7 +674,7 @@ export default function TableDetailPage() {
 
           <div className="flex items-center gap-2">
             <span className="text-sm font-black text-slate-700 bg-slate-100 px-3.5 py-2 rounded-xl border border-slate-200/60">
-              Položek: {servedItems.reduce((acc, i) => acc + i.quantity, 0)}
+              Položek: {rawItems.reduce((acc, i) => acc + i.quantity, 0)}
             </span>
           </div>
         </header>
@@ -594,21 +685,73 @@ export default function TableDetailPage() {
           <div className="lg:col-span-5 flex flex-col bg-white rounded-2xl border border-slate-200 shadow-xs p-3 min-h-0">
             <div className="flex items-center justify-between border-b border-slate-100 pb-2 mb-2 shrink-0">
               <span className="text-xs font-black uppercase text-slate-400 tracking-wider">
-                {splitMode ? "Vyber položky k zaplacení" : "Položky na účtu (klik = +1)"}
+                {splitMode ? "Vyber položky (klik = +1 ks)" : "Položky na účtu (klik = +1)"}
               </span>
               {splitMode && (
-                <span className="text-xs font-bold text-amber-600 bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200">
-                  Dělení aktivní
-                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSplitSelected(Object.fromEntries(servedItems.map((i) => [i.id, i.quantity])))
+                  }
+                  className="text-xs font-black text-amber-700 bg-amber-50 hover:bg-amber-100 px-2.5 py-1 rounded-md border border-amber-300 cursor-pointer"
+                >
+                  Vybrat vše
+                </button>
               )}
             </div>
+
+            {/* Oddělené účty hostů u stolu */}
+            <div className="flex gap-1.5 overflow-x-auto pb-2 mb-1 shrink-0">
+              {[
+                { key: GUEST_ALL, label: "Vše", sum: tableTotalSum },
+                ...(rawItems.some((i) => !i.payerName) && guests.length > 0
+                  ? [{ key: GUEST_SHARED, label: "Společné", sum: guestTotal(null) }]
+                  : []),
+                ...guests.map((g) => ({ key: g, label: `👤 ${g}`, sum: guestTotal(g) })),
+              ].map((g) => (
+                <button
+                  key={g.key}
+                  type="button"
+                  onClick={() => {
+                    setGuestFilter(g.key);
+                    setSplitSelected({});
+                  }}
+                  className={`shrink-0 rounded-xl px-3 py-2 text-xs font-black border transition active:scale-95 cursor-pointer ${guestFilter === g.key
+                    ? "bg-slate-900 text-white border-slate-900"
+                    : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
+                    }`}
+                >
+                  {g.label}
+                  {g.key !== GUEST_ALL && (
+                    <span className="ml-1.5 font-bold opacity-70">{g.sum} Kč</span>
+                  )}
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() => {
+                  setNewGuestName("");
+                  setIsGuestModalOpen(true);
+                }}
+                className="shrink-0 rounded-xl px-3 py-2 text-xs font-black border border-dashed border-sky-400 bg-sky-50 text-sky-800 hover:bg-sky-100 transition active:scale-95 cursor-pointer"
+              >
+                ＋ Host
+              </button>
+            </div>
+            {activeGuestName && (
+              <p className="text-[11px] font-bold text-sky-700 -mt-1 mb-1.5 shrink-0">
+                Nové položky se píšou na účet: {activeGuestName}
+              </p>
+            )}
 
             {/* Scrollovatelný seznam položek */}
             <div className="flex-1 overflow-y-auto space-y-1.5 pr-1 min-h-0">
               {servedItems.length === 0 ? (
                 <div className="h-full flex flex-col items-center justify-center text-center p-6 text-slate-400">
                   <span className="text-3xl mb-1">🧾</span>
-                  <span className="text-xs font-bold">Stůl je prázdný</span>
+                  <span className="text-xs font-bold">
+                    {guestFilter === GUEST_ALL ? "Stůl je prázdný" : "Tento účet je zatím prázdný"}
+                  </span>
                   <span className="text-[11px] text-slate-400">Vyberte položku z nabídky vpravo</span>
                 </div>
               ) : (
@@ -623,7 +766,7 @@ export default function TableDetailPage() {
                         if (splitMode) {
                           handleToggleSplitSelect(item.id, item.quantity);
                         } else if (item.productId !== null) {
-                          handleAddProductById(item.productId);
+                          handleIncrementItem(item);
                         }
                       }}
                       className={`p-2.5 rounded-xl border transition-all duration-300 flex items-center justify-between cursor-pointer active:scale-[0.99] ${isHighlighted
@@ -656,6 +799,11 @@ export default function TableDetailPage() {
                           </span>
                           <span className="text-xs sm:text-sm text-slate-500 font-medium">
                             {item.unitPrice} Kč / ks
+                            {guestFilter === GUEST_ALL && item.payerName && (
+                              <span className="ml-1.5 rounded-md bg-sky-100 px-1.5 py-0.5 text-[10px] font-black text-sky-800">
+                                👤 {item.payerName}
+                              </span>
+                            )}
                           </span>
                         </div>
                       </div>
@@ -683,7 +831,7 @@ export default function TableDetailPage() {
                               type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
-                                if (item.productId !== null) handleAddProductById(item.productId);
+                                handleIncrementItem(item);
                               }}
                               className="w-8 h-8 rounded-lg bg-emerald-100 hover:bg-emerald-200 active:scale-95 text-emerald-800 font-black text-base flex items-center justify-center transition cursor-pointer"
                               title="Přidat kus"
@@ -705,27 +853,33 @@ export default function TableDetailPage() {
               <div className="flex items-center justify-between">
                 <div>
                   <span className="text-[10px] font-black text-slate-400 block uppercase tracking-wider">
-                    {splitMode ? "Vybráno k platbě" : "Celkem k úhradě"}
+                    {splitMode
+                      ? "Vybráno"
+                      : guestFilter === GUEST_ALL
+                        ? "Celkem k úhradě"
+                        : guestFilter === GUEST_SHARED
+                          ? "Společný účet"
+                          : `Účet: ${guestFilter}`}
                   </span>
                   <span className="text-2xl font-black text-slate-950 tracking-tight">
                     {currentPayAmount.toLocaleString("cs-CZ")} Kč
                   </span>
                 </div>
 
-                {splitMode && (
+                {(splitMode || guestFilter !== GUEST_ALL) && (
                   <div className="text-right">
                     <span className="text-[10px] font-bold text-slate-400 block uppercase">
                       Celý stůl
                     </span>
                     <span className="text-xs font-bold text-slate-500">
-                      {totalAccountSum.toLocaleString("cs-CZ")} Kč
+                      {tableTotalSum.toLocaleString("cs-CZ")} Kč
                     </span>
                   </div>
                 )}
               </div>
 
-              {/* Dvě velká dotyková tlačítka vedle sebe */}
-              <div className="grid grid-cols-2 gap-2">
+              {/* Velká dotyková tlačítka vedle sebe (při výběru navíc Přesunout) */}
+              <div className={`grid gap-2 ${splitMode ? "grid-cols-3" : "grid-cols-2"}`}>
                 <button
                   type="button"
                   onClick={() => {
@@ -741,6 +895,21 @@ export default function TableDetailPage() {
                   <span className="text-base">{splitMode ? "✕" : "✂️"}</span>
                   <span>{splitMode ? "Zrušit" : "Rozdělit"}</span>
                 </button>
+
+                {splitMode && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMoveGuestName("");
+                      setIsMoveModalOpen(true);
+                    }}
+                    disabled={splitSum === 0}
+                    className="py-3 px-3 rounded-2xl bg-sky-600 hover:bg-sky-500 disabled:opacity-30 disabled:bg-slate-400 text-white font-black text-sm shadow-md transition active:scale-95 cursor-pointer flex items-center justify-center gap-1.5"
+                  >
+                    <span>🔀</span>
+                    <span>Přesunout</span>
+                  </button>
+                )}
 
                 <button
                   type="button"
@@ -961,25 +1130,108 @@ export default function TableDetailPage() {
         </div>
       )}
 
-      {/* MODÁL PŘESUNUTÍ STOLU */}
-      {isTransferModalOpen && (
+      {/* MODÁL PŘIDÁNÍ HOSTA (oddělený účet) */}
+      {isGuestModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-sm rounded-3xl bg-white p-6 shadow-2xl animate-in fade-in zoom-in-95 duration-150">
-            <h3 className="text-xl font-black text-slate-900">🔀 Přesunout účet</h3>
+          <div className="w-full max-w-sm rounded-3xl bg-white p-6 shadow-2xl">
+            <h3 className="text-xl font-black text-slate-900">👤 Nový host u stolu</h3>
             <p className="mt-1 text-xs text-slate-500">
-              Vyber cílový stůl, na který se převedou veškeré položky.
+              Host bude mít vlastní účet. Položky, které teď přidáš, se zapíšou jemu.
+            </p>
+            <input
+              autoFocus
+              type="text"
+              maxLength={30}
+              value={newGuestName}
+              onChange={(e) => setNewGuestName(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && handleAddGuest()}
+              placeholder="Jméno nebo popis (např. Petr, pán v modrém)"
+              className="mt-4 w-full rounded-xl border border-slate-300 px-3 py-3 text-base font-bold text-slate-900 outline-none focus:border-sky-500"
+            />
+            <div className="mt-5 flex flex-col gap-2">
+              <button
+                type="button"
+                onClick={handleAddGuest}
+                disabled={!newGuestName.trim()}
+                className="w-full rounded-2xl bg-sky-600 hover:bg-sky-500 active:scale-95 py-3 text-sm font-black text-white shadow transition cursor-pointer disabled:opacity-40"
+              >
+                Přidat hosta
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsGuestModalOpen(false)}
+                className="w-full rounded-2xl bg-slate-100 hover:bg-slate-200 py-2.5 text-xs font-semibold text-slate-600 transition cursor-pointer"
+              >
+                Zrušit
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODÁL PŘESUNU VYBRANÝCH POLOŽEK */}
+      {isMoveModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl max-h-[90vh] overflow-y-auto">
+            <h3 className="text-xl font-black text-slate-900">🔀 Přesunout vybrané</h3>
+            <p className="mt-1 text-xs text-slate-500">
+              {Object.values(splitSelected).reduce((a, b) => a + b, 0)} ks za {splitSum} Kč
             </p>
 
-            <div className="mt-4 max-h-60 overflow-y-auto space-y-1.5 pr-1">
+            <p className="mt-4 text-[11px] font-black uppercase tracking-wider text-slate-400">
+              Jinému hostovi u tohoto stolu
+            </p>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                disabled={isMoving}
+                onClick={() => handleMoveItems({ payerName: null })}
+                className="rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 px-3 py-2 text-xs font-black text-slate-800 cursor-pointer disabled:opacity-40"
+              >
+                Společné
+              </button>
+              {guests.map((g) => (
+                <button
+                  key={g}
+                  type="button"
+                  disabled={isMoving}
+                  onClick={() => handleMoveItems({ payerName: g })}
+                  className="rounded-xl border border-sky-200 bg-sky-50 hover:bg-sky-100 px-3 py-2 text-xs font-black text-sky-800 cursor-pointer disabled:opacity-40"
+                >
+                  👤 {g}
+                </button>
+              ))}
+            </div>
+            <div className="mt-2 flex gap-2">
+              <input
+                type="text"
+                maxLength={30}
+                value={moveGuestName}
+                onChange={(e) => setMoveGuestName(e.target.value)}
+                placeholder="Nový host…"
+                className="flex-1 rounded-xl border border-slate-300 px-3 py-2 text-sm font-bold outline-none focus:border-sky-500"
+              />
+              <button
+                type="button"
+                disabled={!moveGuestName.trim() || isMoving}
+                onClick={() => handleMoveItems({ payerName: moveGuestName.trim().slice(0, 30) })}
+                className="rounded-xl bg-sky-600 hover:bg-sky-500 px-4 py-2 text-xs font-black text-white cursor-pointer disabled:opacity-40"
+              >
+                Přesunout
+              </button>
+            </div>
+
+            <p className="mt-5 text-[11px] font-black uppercase tracking-wider text-slate-400">
+              Na jiný stůl
+            </p>
+            <div className="mt-2 max-h-56 overflow-y-auto space-y-1.5 pr-1">
               {allTables.map((t) => (
                 <button
                   key={t.id}
                   type="button"
-                  onClick={() => setSelectedTargetTable(t.id)}
-                  className={`w-full p-3 rounded-xl border text-left font-bold text-sm flex items-center justify-between transition cursor-pointer ${selectedTargetTable === t.id
-                      ? "border-slate-900 bg-slate-900 text-white"
-                      : "border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-800"
-                    }`}
+                  disabled={isMoving}
+                  onClick={() => handleMoveItems({ tableId: t.id })}
+                  className="w-full p-3 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-left font-bold text-sm text-slate-800 flex items-center justify-between transition cursor-pointer disabled:opacity-40"
                 >
                   <span>{t.name}</span>
                   <span className="text-xs font-semibold opacity-70">{t.section}</span>
@@ -987,23 +1239,13 @@ export default function TableDetailPage() {
               ))}
             </div>
 
-            <div className="mt-5 flex flex-col gap-2">
-              <button
-                type="button"
-                onClick={handleTransfer}
-                disabled={!selectedTargetTable || isTransferring}
-                className="w-full rounded-2xl bg-amber-500 hover:bg-amber-600 active:scale-95 py-3 text-sm font-black text-slate-950 shadow transition cursor-pointer disabled:opacity-40"
-              >
-                {isTransferring ? "Přesouvám..." : "Potvrdit přesun"}
-              </button>
-              <button
-                type="button"
-                onClick={() => setIsTransferModalOpen(false)}
-                className="w-full rounded-2xl bg-slate-100 hover:bg-slate-200 py-2.5 text-xs font-semibold text-slate-600 transition cursor-pointer"
-              >
-                Zrušit
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={() => setIsMoveModalOpen(false)}
+              className="mt-5 w-full rounded-2xl bg-slate-100 hover:bg-slate-200 py-2.5 text-xs font-semibold text-slate-600 transition cursor-pointer"
+            >
+              {isMoving ? "Přesouvám..." : "Zrušit"}
+            </button>
           </div>
         </div>
       )}

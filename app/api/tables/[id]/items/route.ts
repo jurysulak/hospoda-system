@@ -17,6 +17,11 @@ export async function POST(
     }
 
     const body = await request.json();
+    // Host u stolu, kterému položka patří (oddělené účty); null = společný účet stolu
+    const payerName =
+      typeof body.payerName === "string" && body.payerName.trim() !== ""
+        ? body.payerName.trim().slice(0, 30)
+        : null;
 
     // Jednorázová položka s vlastní částkou (sekce Ostatní) – bez vazby na produkt
     if (body.customAmount !== undefined) {
@@ -46,6 +51,7 @@ export async function POST(
           unitPrice: amount,
           quantity: 1,
           status: "SERVED",
+          payerName,
         },
       });
       return NextResponse.json(customItem, { status: 201 });
@@ -85,6 +91,7 @@ export async function POST(
         orderId: order.id,
         productId: product.id,
         note: cleanNote,
+        payerName,
         status: { not: "PENDING" },
       },
     });
@@ -108,6 +115,7 @@ export async function POST(
         quantity: qtyToAdd,
         status: "SERVED",
         note: cleanNote,
+        payerName,
       },
     });
 

@@ -37,6 +37,7 @@ export async function PATCH(
           id: { not: itemToServe.id },
           // Sloučíme jen pokud mají stejnou poznámku (nebo jsou obě bez poznámky)
           note: itemToServe.note || null,
+          payerName: itemToServe.payerName, // různí hosté = různé účty
         },
       });
 
