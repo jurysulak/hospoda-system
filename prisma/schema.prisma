@@ -198,6 +198,19 @@ model Expense {
 }
 
 // -------------------------------------------------------------
+// DÁRKOVÉ POUKÁZKY (číslo poukázky = id)
+// -------------------------------------------------------------
+
+model Voucher {
+  id         Int       @id @default(autoincrement())
+  amount     Int       // Kč
+  validUntil DateTime  // poslední den platnosti (poledne UTC)
+  note       String?   // pro koho / poznámka
+  redeemedAt DateTime? // kdy byla uplatněna
+  createdAt  DateTime  @default(now())
+}
+
+// -------------------------------------------------------------
 // SKLADOVÉ HOSPODÁŘSTVÍ
 // -------------------------------------------------------------
 

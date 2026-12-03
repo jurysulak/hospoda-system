@@ -54,6 +54,15 @@ export default async function Home() {
               📋
             </a>
           </div>
+
+          {/* POUKÁZKY – menší políčko bokem */}
+          <a
+            href="/vouchers"
+            className="inline-flex items-center gap-2 rounded-2xl border-2 border-emerald-700 bg-emerald-900 hover:bg-emerald-950 px-4 py-3 shadow-xs transition active:scale-95"
+          >
+            <span className="text-xl">🎁</span>
+            <span className="text-base font-bold text-amber-100">Poukázky</span>
+          </a>
         </div>
 
         {/* Rezervace – kalendář, žádosti z webu */}
