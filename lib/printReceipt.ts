@@ -240,6 +240,7 @@ export function printMonthlySummaryViaRawBT(params: {
   cardAmount: number;
   days: Array<{ date: string; total: number; count: number }>; // date = "YYYY-MM-DD"
   expensesTotal?: number;
+  staffTotal?: number; // konzumace personálu – mimo tržbu
   byProduct?: Array<{ productName: string; totalQuantity: number; totalAmount: number }>;
 }) {
   const kc = (n: number) => `${n.toLocaleString("cs-CZ")} Kc`;
@@ -261,6 +262,11 @@ export function printMonthlySummaryViaRawBT(params: {
     lines.push(divider);
     lines.push(justify("Výdaje:", kc(params.expensesTotal)));
     lines.push("\x1b!\x08" + justify("TRŽBA - VÝDAJE:", kc(params.totalAmount - params.expensesTotal)) + "\x1b!\x00");
+  }
+
+  if (params.staffTotal) {
+    lines.push(divider);
+    lines.push(justify("Personál (mimo tržbu):", kc(params.staffTotal)));
   }
 
   lines.push(divider, center("TRŽBY PO DNECH"), divider);

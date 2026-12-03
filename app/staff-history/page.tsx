@@ -3,14 +3,26 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 
+const MONTHS = ["Leden", "Únor", "Březen", "Duben", "Květen", "Červen", "Červenec", "Srpen", "Září", "Říjen", "Listopad", "Prosinec"];
+
 export default function StaffHistoryPage() {
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const now = new Date();
+  const [year, setYear] = useState(now.getFullYear());
+  const [month, setMonth] = useState(now.getMonth() + 1);
+
+  const shiftMonth = (d: number) => {
+    const m = month + d;
+    if (m < 1) { setMonth(12); setYear(year - 1); }
+    else if (m > 12) { setMonth(1); setYear(year + 1); }
+    else setMonth(m);
+  };
 
   const loadData = async () => {
     try {
       setLoading(true);
-      const res = await fetch("/api/staff-history", { cache: "no-store" });
+      const res = await fetch(`/api/staff-history?year=${year}&month=${month}`, { cache: "no-store" });
       if (res.ok) {
         const json = await res.json();
         setData(json);
@@ -24,7 +36,8 @@ export default function StaffHistoryPage() {
 
   useEffect(() => {
     loadData();
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [year, month]);
 
   return (
     <main className="min-h-screen bg-slate-100 p-4 sm:p-6 select-none">
@@ -42,16 +55,23 @@ export default function StaffHistoryPage() {
               👔 Konzumace personálu
             </h1>
           </div>
-          <span className="text-xs font-bold text-slate-500 bg-white px-3 py-1.5 rounded-xl border border-slate-200">
-            Odděleno od tržeb pokladny
-          </span>
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-bold text-slate-500 bg-white px-3 py-1.5 rounded-xl border border-slate-200">
+              Odděleno od tržeb pokladny
+            </span>
+            <div className="flex items-center gap-1.5 bg-white p-1 rounded-xl border border-slate-200">
+              <button onClick={() => shiftMonth(-1)} className="w-8 h-8 rounded-lg bg-slate-100 font-black text-sm cursor-pointer">‹</button>
+              <span className="px-2 font-black text-xs sm:text-sm min-w-[110px] text-center">{MONTHS[month - 1]} {year}</span>
+              <button onClick={() => shiftMonth(1)} className="w-8 h-8 rounded-lg bg-slate-100 font-black text-sm cursor-pointer">›</button>
+            </div>
+          </div>
         </div>
 
         {/* Souhrnná karta */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div className="rounded-3xl bg-slate-900 p-6 text-white shadow-xs">
             <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
-              Celková hodnota personálky
+              Personálka za {MONTHS[month - 1].toLowerCase()} {year}
             </span>
             <div className="mt-2 text-4xl font-black text-amber-400">
               {(data?.totalCost || 0).toLocaleString("cs-CZ")} Kč

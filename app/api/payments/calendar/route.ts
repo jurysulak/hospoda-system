@@ -54,15 +54,28 @@ export async function GET(request: Request) {
         // Prodej podle položek za celý měsíc (pro tisk měsíčního souhrnu)
         const productMap: Record<string, { productName: string; totalQuantity: number; totalAmount: number }> = {};
 
+        // Konzumace personálu se do tržeb nepočítá – má vlastní součet
+        let staffTotal = 0;
+        let staffCount = 0;
+        const staffByDay: Record<string, number> = {};
+
         for (const p of payments) {
+            const d = new Date(p.createdAt);
+            const dateKey = d.toISOString().split("T")[0]; // YYYY-MM-DD
+            const dayNum = d.getDate();
+
+            if (p.order?.table?.name === "Personál") {
+                staffTotal += p.amount;
+                staffCount += 1;
+                staffByDay[dateKey] = (staffByDay[dateKey] ?? 0) + p.amount;
+                continue;
+            }
+
             for (const it of p.order?.items ?? []) {
                 const row = (productMap[it.productName] ??= { productName: it.productName, totalQuantity: 0, totalAmount: 0 });
                 row.totalQuantity += it.quantity;
                 row.totalAmount += it.quantity * it.unitPrice;
             }
-            const d = new Date(p.createdAt);
-            const dateKey = d.toISOString().split("T")[0]; // YYYY-MM-DD
-            const dayNum = d.getDate();
 
             if (!dailyMap[dateKey]) {
                 dailyMap[dateKey] = {
@@ -104,7 +117,10 @@ export async function GET(request: Request) {
             monthTotal,
             monthCash,
             monthCard,
-            paymentCount: payments.length,
+            paymentCount: payments.length - staffCount,
+            staffTotal,
+            staffCount,
+            staffByDay,
             days: dailyMap,
             byProduct: Object.values(productMap).sort((a, b) => b.totalAmount - a.totalAmount),
             // Výdaje za měsíc (pro tisk měsíčního souhrnu: tržba − výdaje)

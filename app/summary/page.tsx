@@ -38,6 +38,9 @@ interface CalendarResponse {
   days: Record<string, DayData>;
   byProduct?: Array<{ productName: string; totalQuantity: number; totalAmount: number }>;
   expensesTotal?: number;
+  staffTotal?: number;
+  staffCount?: number;
+  staffByDay?: Record<string, number>;
 }
 
 export default function SummaryPage() {
@@ -301,6 +304,7 @@ export default function SummaryPage() {
                 days: Object.values(data.days),
                 byProduct: data.byProduct,
                 expensesTotal: data.expensesTotal,
+                staffTotal: data.staffTotal,
               })
             }
             className="px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 active:scale-95 text-white font-bold text-xs flex items-center gap-1.5 transition cursor-pointer shadow-xs disabled:opacity-40"
@@ -368,7 +372,7 @@ export default function SummaryPage() {
         </div>
 
         {/* Měsíční souhrn */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           <div className="rounded-2xl border border-emerald-200 bg-emerald-50/80 p-4 shadow-xs">
             <span className="text-xs font-black text-emerald-800 uppercase tracking-wider block">
               Celková měsíční tržba
@@ -404,6 +408,19 @@ export default function SummaryPage() {
               {data?.monthTotal ? Math.round((data.monthCard / data.monthTotal) * 100) : 0} % z celku
             </span>
           </div>
+
+          {/* Personál – mimo tržbu, vlastní součet */}
+          <Link href="/staff-history" className="rounded-2xl border border-amber-200 bg-amber-50/80 p-4 shadow-xs hover:bg-amber-100/70 transition">
+            <span className="text-xs font-black text-amber-800 uppercase tracking-wider block">
+              👔 Personál (mimo tržbu)
+            </span>
+            <span className="text-2xl sm:text-3xl font-black text-amber-950 mt-1 block">
+              {(data?.staffTotal ?? 0).toLocaleString("cs-CZ")} Kč
+            </span>
+            <span className="text-[11px] font-bold text-amber-700 mt-0.5 block">
+              {data?.staffCount ?? 0} lístků · rozpis →
+            </span>
+          </Link>
         </div>
 
         {/* Hlavní grid: Kalendář + Detail vybraného dne */}
@@ -507,6 +524,11 @@ export default function SummaryPage() {
                     </span>
                   </div>
                 </div>
+                {!!data?.staffByDay?.[selectedDayDetail.date] && (
+                  <p className="text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-1.5">
+                    👔 Personál tento den (mimo tržbu): {data.staffByDay[selectedDayDetail.date].toLocaleString("cs-CZ")} Kč
+                  </p>
+                )}
 
                 {/* Seznam plateb s tlačítkem pro tisk kopie */}
                 <div className="flex-1 overflow-y-auto space-y-1.5 max-h-[300px] pr-1">

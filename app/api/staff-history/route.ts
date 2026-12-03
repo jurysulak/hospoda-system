@@ -21,6 +21,13 @@ export async function GET(req: Request) {
       const start = new Date(`${dateParam}T00:00:00.000Z`);
       const end = new Date(`${dateParam}T23:59:59.999Z`);
       whereClause.createdAt = { gte: start, lte: end };
+    } else {
+      // Vlastní měsíční souhrn personálu (?year=2026&month=12)
+      const year = Number(searchParams.get("year"));
+      const month = Number(searchParams.get("month"));
+      if (year && month >= 1 && month <= 12) {
+        whereClause.createdAt = { gte: new Date(Date.UTC(year, month - 1, 1)), lt: new Date(Date.UTC(year, month, 1)) };
+      }
     }
 
     const staffPayments = await prisma.payment.findMany({

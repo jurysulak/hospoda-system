@@ -99,52 +99,52 @@ export default async function Home() {
         </div>
 
         {/* Spodní panel rychlých odkazů */}
-        <div className="flex flex-wrap justify-center gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
           <a
             href="/kitchen"
-            className="rounded-2xl bg-amber-600 hover:bg-amber-700 px-5 py-4 text-lg font-semibold text-white shadow-sm transition active:scale-95"
+            className="rounded-2xl bg-amber-600 hover:bg-amber-700 flex items-center justify-center text-center leading-tight px-2 py-4 text-base font-semibold text-white shadow-sm transition active:scale-95"
           >
             👨‍🍳 Kuchyně (KDS)
           </a>
 
           <a
             href="/payments"
-            className="rounded-2xl bg-slate-900 hover:bg-slate-800 px-5 py-4 text-lg font-semibold text-white shadow-sm transition active:scale-95"
+            className="rounded-2xl bg-slate-900 hover:bg-slate-800 flex items-center justify-center text-center leading-tight px-2 py-4 text-base font-semibold text-white shadow-sm transition active:scale-95"
           >
             Historie plateb
           </a>
 
           <a
             href="/summary"
-            className="rounded-2xl bg-green-600 hover:bg-green-700 px-5 py-4 text-lg font-semibold text-white shadow-sm transition active:scale-95"
+            className="rounded-2xl bg-green-600 hover:bg-green-700 flex items-center justify-center text-center leading-tight px-2 py-4 text-base font-semibold text-white shadow-sm transition active:scale-95"
           >
             Denní souhrn
           </a>
 
           <a
             href="/products"
-            className="rounded-2xl bg-blue-600 hover:bg-blue-700 px-5 py-4 text-lg font-semibold text-white shadow-sm transition active:scale-95"
+            className="rounded-2xl bg-blue-600 hover:bg-blue-700 flex items-center justify-center text-center leading-tight px-2 py-4 text-base font-semibold text-white shadow-sm transition active:scale-95"
           >
             Správa produktů
           </a>
 
           <a
             href="/expenses"
-            className="rounded-2xl bg-rose-600 hover:bg-rose-700 px-5 py-4 text-lg font-semibold text-white shadow-sm transition active:scale-95"
+            className="rounded-2xl bg-rose-600 hover:bg-rose-700 flex items-center justify-center text-center leading-tight px-2 py-4 text-base font-semibold text-white shadow-sm transition active:scale-95"
           >
             🧾 Výdaje
           </a>
 
           <a
             href="/menu"
-            className="rounded-2xl bg-stone-700 hover:bg-stone-800 px-5 py-4 text-lg font-semibold text-white shadow-sm transition active:scale-95"
+            className="rounded-2xl bg-stone-700 hover:bg-stone-800 flex items-center justify-center text-center leading-tight px-2 py-4 text-base font-semibold text-white shadow-sm transition active:scale-95"
           >
             📜 Lístek
           </a>
 
           <a
             href="/stock"
-            className="rounded-2xl bg-amber-700 hover:bg-amber-800 px-5 py-4 text-lg font-semibold text-white shadow-sm transition active:scale-95"
+            className="rounded-2xl bg-amber-700 hover:bg-amber-800 flex items-center justify-center text-center leading-tight px-2 py-4 text-base font-semibold text-white shadow-sm transition active:scale-95"
           >
             Sklad
           </a>
