@@ -103,6 +103,13 @@ export default function Home() {
           </a>
 
           <a
+            href="/expenses"
+            className="rounded-2xl bg-rose-600 hover:bg-rose-700 px-5 py-4 text-lg font-semibold text-white shadow-sm transition active:scale-95"
+          >
+            🧾 Výdaje
+          </a>
+
+          <a
             href="/menu"
             className="rounded-2xl bg-stone-700 hover:bg-stone-800 px-5 py-4 text-lg font-semibold text-white shadow-sm transition active:scale-95"
           >

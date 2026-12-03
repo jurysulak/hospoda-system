@@ -37,6 +37,7 @@ interface CalendarResponse {
   paymentCount: number;
   days: Record<string, DayData>;
   byProduct?: Array<{ productName: string; totalQuantity: number; totalAmount: number }>;
+  expensesTotal?: number;
 }
 
 export default function SummaryPage() {
@@ -299,6 +300,7 @@ export default function SummaryPage() {
                 cardAmount: data.monthCard,
                 days: Object.values(data.days),
                 byProduct: data.byProduct,
+                expensesTotal: data.expensesTotal,
               })
             }
             className="px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 active:scale-95 text-white font-bold text-xs flex items-center gap-1.5 transition cursor-pointer shadow-xs disabled:opacity-40"

@@ -107,6 +107,12 @@ export async function GET(request: Request) {
             paymentCount: payments.length,
             days: dailyMap,
             byProduct: Object.values(productMap).sort((a, b) => b.totalAmount - a.totalAmount),
+            // Výdaje za měsíc (pro tisk měsíčního souhrnu: tržba − výdaje)
+            expensesTotal:
+                (await prisma.expense.aggregate({
+                    where: { date: { gte: startOfMonth, lte: endOfMonth } },
+                    _sum: { amount: true },
+                }))._sum.amount ?? 0,
         });
     } catch (error: any) {
         console.error("Chyba při načítání kalendáře tržeb:", error);

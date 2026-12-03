@@ -151,6 +151,27 @@ model EetRecord {
 }
 
 // -------------------------------------------------------------
+// VÝDAJE (účtenky a faktury – soubory v soukromém Vercel Blob úložišti)
+// -------------------------------------------------------------
+
+model Expense {
+  id            Int      @id @default(autoincrement())
+  date          DateTime // den výdaje (podle dokladu)
+  amount        Int      // Kč
+  category      String   // "Zboží", "Nápoje", "Energie", "Nájem", "Mzdy", "Opravy", "Ostatní"
+  supplier      String?
+  note          String?
+  paymentMethod String   @default("CASH") // "CASH" | "CARD" | "TRANSFER"
+  docType       String?  // "RECEIPT" | "INVOICE"
+  fileUrl       String?  // soukromý blob – zobrazuje se přes /api/expenses/[id]/file
+  fileName      String?
+  fileType      String?
+  createdAt     DateTime @default(now())
+
+  @@index([date])
+}
+
+// -------------------------------------------------------------
 // SKLADOVÉ HOSPODÁŘSTVÍ
 // -------------------------------------------------------------
 
