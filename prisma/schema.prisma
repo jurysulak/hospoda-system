@@ -31,6 +31,32 @@ model Table {
   deletedAt    DateTime? // Smazaný stůl s historií plateb se jen skryje (tržby musí zůstat)
 
   orders       Order[]
+  reservations Reservation[]
+}
+
+// Rezervace (z webu nebo zapsané obsluhou). V den rezervace se potvrzená rezervace
+// sama propíše na stůl (status "reserved" + jméno a čas) – viz lib/reservations.ts.
+model Reservation {
+  id        Int       @id @default(autoincrement())
+  date      DateTime  // den rezervace (uložený v poledne UTC)
+  time      String    // "18:00"
+  guests    String    // "3-4 osoby" z webu nebo "4"
+  name      String
+  phone     String
+  email     String?
+  area      String?   // "Hlavní sál" | "Soukromý salonek" | "Letní zahrádka"
+  note      String?
+  source    String    @default("POS") // "WEB" | "POS"
+  status    String    @default("NEW") // "NEW" | "CONFIRMED" | "CANCELLED"
+  tableId   Int?
+  appliedAt DateTime? // kdy se propsala na stůl (aby se nepřepsala ruční změna obsluhy)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  table Table? @relation(fields: [tableId], references: [id], onDelete: SetNull)
+
+  @@index([date])
+  @@index([status])
 }
 
 // -------------------------------------------------------------

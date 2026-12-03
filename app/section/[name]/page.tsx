@@ -2,6 +2,7 @@ export const dynamic = "force-dynamic";
 
 import { prisma } from "@/lib/prisma";
 import RoomMap from "@/app/components/RoomMap";
+import { applyTodayReservations } from "@/lib/reservations";
 import Link from "next/link";
 
 export default async function SectionPage({
@@ -10,6 +11,8 @@ export default async function SectionPage({
   params: Promise<{ name: string }>;
 }) {
   const { name } = await params;
+  // Dnešní potvrzené rezervace z kalendáře se propíšou na stoly
+  await applyTodayReservations().catch((e) => console.error("Rezervace na stoly:", e));
 
   const tables = await prisma.table.findMany({
     where: { deletedAt: null },

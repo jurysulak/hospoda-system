@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { NextResponse } from "next/server";
+import { applyTodayReservations } from "@/lib/reservations";
 
 export const dynamic = "force-dynamic";
 
@@ -7,6 +8,7 @@ export async function GET(req: Request) {
   try {
     const { searchParams } = new URL(req.url);
     const section = searchParams.get("section");
+    await applyTodayReservations().catch((e) => console.error("Rezervace na stoly:", e));
 
     const tables = await prisma.table.findMany({
       where: { deletedAt: null, ...(section ? { section } : {}) },

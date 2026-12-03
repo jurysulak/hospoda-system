@@ -1,4 +1,15 @@
-export default function Home() {
+import { prisma } from "@/lib/prisma";
+import { dayRange, pragueToday } from "@/lib/reservations";
+
+export const dynamic = "force-dynamic";
+
+export default async function Home() {
+  // Rezervace: nové žádosti z webu a dnešní potvrzené (když DB neodpoví, ukáže se tlačítko bez čísel)
+  const [newCount, todayCount] = await Promise.all([
+    prisma.reservation.count({ where: { status: "NEW" } }),
+    prisma.reservation.count({ where: { status: "CONFIRMED", date: dayRange(pragueToday()) } }),
+  ]).catch(() => [0, 0]);
+
   return (
     <main className="min-h-screen bg-slate-200 p-4 md:p-6 select-none">
       <div className="mx-auto flex min-h-[85vh] max-w-5xl flex-col justify-center space-y-8">
@@ -44,6 +55,21 @@ export default function Home() {
             </a>
           </div>
         </div>
+
+        {/* Rezervace – kalendář, žádosti z webu */}
+        <a
+          href="/reservations"
+          className="flex flex-wrap items-center justify-center gap-3 rounded-3xl border-2 border-purple-300 bg-purple-100 hover:bg-purple-200/70 px-6 py-4 shadow-sm transition active:scale-[0.99]"
+        >
+          <span className="text-3xl">📅</span>
+          <span className="text-2xl font-bold text-purple-950">Rezervace</span>
+          <span className="rounded-lg bg-white/80 px-2.5 py-1 text-sm font-bold text-purple-900">Dnes: {todayCount}</span>
+          {newCount > 0 && (
+            <span className="rounded-lg bg-amber-400 px-2.5 py-1 text-sm font-black text-amber-950 animate-pulse">
+              🔔 {newCount} {newCount === 1 ? "nová z webu" : "nové z webu"}
+            </span>
+          )}
+        </a>
 
         {/* Hlavní sekce místností */}
         <div className="grid gap-6 sm:grid-cols-3">
