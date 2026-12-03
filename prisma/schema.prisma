@@ -50,6 +50,34 @@ model Product {
 
   orderItems  OrderItem[]
   recipeItems ProductRecipe[]
+  menuItems   MenuItem[]
+}
+
+// Lístek pro hosty (web + tisk). Položka napojená na produkt bere cenu z produktu,
+// takže změna ceny v pokladně se hned projeví i na lístku.
+model MenuSection {
+  id    Int        @id @default(autoincrement())
+  name  String     // např. "PIVNÍ SPECIALITKY"
+  note  String?    // text pod nadpisem, např. "Maso 150 g / příloha 250 g"
+  order Int        @default(0)
+  items MenuItem[]
+}
+
+model MenuItem {
+  id          Int      @id @default(autoincrement())
+  sectionId   Int
+  name        String
+  volume      String?  // např. "0,47 l", "120 g"
+  description String?
+  price       Int?     // vlastní cena, když položka není napojená na produkt
+  productId   Int?
+  order       Int      @default(0)
+  isVisible   Boolean  @default(true)
+
+  section MenuSection @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+  product Product?    @relation(fields: [productId], references: [id], onDelete: SetNull)
+
+  @@index([sectionId])
 }
 
 // -------------------------------------------------------------

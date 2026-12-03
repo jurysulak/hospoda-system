@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { printDailySummaryViaRawBT, printReceiptViaRawBT } from "@/lib/printReceipt";
+import { printDailySummaryViaRawBT, printMonthlySummaryViaRawBT, printReceiptViaRawBT } from "@/lib/printReceipt";
 
 interface PaymentItem {
   id: number;
@@ -36,6 +36,7 @@ interface CalendarResponse {
   monthCard: number;
   paymentCount: number;
   days: Record<string, DayData>;
+  byProduct?: Array<{ productName: string; totalQuantity: number; totalAmount: number }>;
 }
 
 export default function SummaryPage() {
@@ -284,6 +285,28 @@ export default function SummaryPage() {
             </h1>
           </div>
 
+          <div className="flex items-center gap-2">
+          <button
+            type="button"
+            disabled={!data}
+            onClick={() =>
+              data &&
+              printMonthlySummaryViaRawBT({
+                monthLabel: `${monthNames[selectedMonth - 1]} ${selectedYear}`,
+                totalAmount: data.monthTotal,
+                paymentCount: data.paymentCount,
+                cashAmount: data.monthCash,
+                cardAmount: data.monthCard,
+                days: Object.values(data.days),
+                byProduct: data.byProduct,
+              })
+            }
+            className="px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 active:scale-95 text-white font-bold text-xs flex items-center gap-1.5 transition cursor-pointer shadow-xs disabled:opacity-40"
+            title="Vytisknout měsíční souhrn"
+          >
+            <span>🖨️</span>
+            <span>Měsíční souhrn</span>
+          </button>
           {/* Přepínač měsíců */}
           <div className="flex items-center gap-1.5 bg-slate-100 p-1 rounded-xl">
             <button
@@ -301,6 +324,7 @@ export default function SummaryPage() {
             >
               ›
             </button>
+          </div>
           </div>
         </header>
 

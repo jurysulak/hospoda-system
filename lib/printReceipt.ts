@@ -231,3 +231,54 @@ export function printKitchenSummaryViaRawBT(params: {
   const rawText = lines.join("\n");
   window.location.href = `rawbt:${encodeURIComponent(rawText)}`;
 }
+// Měsíční souhrn – tržby po dnech, platby, výdaje a prodej podle položek
+export function printMonthlySummaryViaRawBT(params: {
+  monthLabel: string; // např. "Prosinec 2026"
+  totalAmount: number;
+  paymentCount: number;
+  cashAmount: number;
+  cardAmount: number;
+  days: Array<{ date: string; total: number; count: number }>; // date = "YYYY-MM-DD"
+  expensesTotal?: number;
+  byProduct?: Array<{ productName: string; totalQuantity: number; totalAmount: number }>;
+}) {
+  const kc = (n: number) => `${n.toLocaleString("cs-CZ")} Kc`;
+  const now = new Date();
+  const lines: string[] = [
+    "\x1b!\x30" + centerDouble("HOSPODA U ŠULÁKŮ"),
+    "\x1b!\x00" + center("IČO: 73174475"),
+    divider,
+    "\x1b!\x08" + center(`MĚSÍČNÍ SOUHRN - ${params.monthLabel}`) + "\x1b!\x00",
+    justify("Datum tisku:", now.toLocaleString("cs-CZ", { dateStyle: "short", timeStyle: "short" })),
+    doubleDivider,
+    justify("Počet plateb:", String(params.paymentCount)),
+    "\x1b!\x08" + justify("CELKOVÁ TRŽBA:", kc(params.totalAmount)) + "\x1b!\x00",
+    justify(" - Hotovost:", kc(params.cashAmount)),
+    justify(" - Platební karty:", kc(params.cardAmount)),
+  ];
+
+  if (params.expensesTotal !== undefined) {
+    lines.push(divider);
+    lines.push(justify("Výdaje:", kc(params.expensesTotal)));
+    lines.push("\x1b!\x08" + justify("TRŽBA - VÝDAJE:", kc(params.totalAmount - params.expensesTotal)) + "\x1b!\x00");
+  }
+
+  lines.push(divider, center("TRŽBY PO DNECH"), divider);
+  for (const d of [...params.days].sort((a, b) => a.date.localeCompare(b.date))) {
+    const [y, m, day] = d.date.split("-");
+    lines.push(justify(`${Number(day)}.${Number(m)}.${y}  (${d.count} uctu)`, kc(d.total)));
+  }
+
+  if (params.byProduct && params.byProduct.length > 0) {
+    lines.push(divider, center("PRODEJ PODLE POLOŽEK"), divider);
+    for (const p of params.byProduct) {
+      const right = `${p.totalQuantity}x ${kc(p.totalAmount)}`;
+      const name = stripAccents(p.productName).replace(/[^\x20-\x7E]/g, "");
+      const max = LINE_WIDTH - right.length - 1;
+      lines.push(justify(name.length > max ? name.slice(0, max - 1) + "." : name, right));
+    }
+  }
+
+  lines.push(doubleDivider, "\n\n\n\n");
+  window.location.href = `rawbt:${encodeURIComponent(lines.join("\n"))}`;
+}

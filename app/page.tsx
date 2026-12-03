@@ -103,6 +103,13 @@ export default function Home() {
           </a>
 
           <a
+            href="/menu"
+            className="rounded-2xl bg-stone-700 hover:bg-stone-800 px-5 py-4 text-lg font-semibold text-white shadow-sm transition active:scale-95"
+          >
+            📜 Lístek
+          </a>
+
+          <a
             href="/stock"
             className="rounded-2xl bg-amber-700 hover:bg-amber-800 px-5 py-4 text-lg font-semibold text-white shadow-sm transition active:scale-95"
           >

@@ -51,8 +51,15 @@ export async function GET(request: Request) {
         let monthTotal = 0;
         let monthCash = 0;
         let monthCard = 0;
+        // Prodej podle položek za celý měsíc (pro tisk měsíčního souhrnu)
+        const productMap: Record<string, { productName: string; totalQuantity: number; totalAmount: number }> = {};
 
         for (const p of payments) {
+            for (const it of p.order?.items ?? []) {
+                const row = (productMap[it.productName] ??= { productName: it.productName, totalQuantity: 0, totalAmount: 0 });
+                row.totalQuantity += it.quantity;
+                row.totalAmount += it.quantity * it.unitPrice;
+            }
             const d = new Date(p.createdAt);
             const dateKey = d.toISOString().split("T")[0]; // YYYY-MM-DD
             const dayNum = d.getDate();
@@ -99,6 +106,7 @@ export async function GET(request: Request) {
             monthCard,
             paymentCount: payments.length,
             days: dailyMap,
+            byProduct: Object.values(productMap).sort((a, b) => b.totalAmount - a.totalAmount),
         });
     } catch (error: any) {
         console.error("Chyba při načítání kalendáře tržeb:", error);
