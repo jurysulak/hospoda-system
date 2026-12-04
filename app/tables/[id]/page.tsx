@@ -87,6 +87,10 @@ export default function TableDetailPage() {
   // Modály a stav platby
   const [isPayModalOpen, setIsPayModalOpen] = useState(false);
   const [isPaying, setIsPaying] = useState(false);
+  // Dárková poukázka při placení (číslo = id poukázky)
+  const [voucherInput, setVoucherInput] = useState("");
+  const [voucher, setVoucher] = useState<{ id: number; amount: number } | null>(null);
+  const [voucherError, setVoucherError] = useState("");
 
   const [table, setTable] = useState<TableData | null>(null);
   const [products, setProducts] = useState<Product[]>([]);
@@ -533,10 +537,32 @@ export default function TableDetailPage() {
     });
   };
 
+  const closePayModal = () => {
+    setIsPayModalOpen(false);
+    setVoucher(null);
+    setVoucherInput("");
+    setVoucherError("");
+  };
+
+  // Ověření dárkové poukázky podle čísla
+  const handleCheckVoucher = async () => {
+    setVoucherError("");
+    const n = parseInt(voucherInput, 10);
+    if (!n) return setVoucherError("Zadej číslo poukázky");
+    const res = await fetch(`/api/vouchers/${n}`, { cache: "no-store" });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      setVoucher(null);
+      return setVoucherError(data.error || "Poukázku se nepodařilo ověřit");
+    }
+    setVoucher({ id: data.id, amount: data.amount });
+  };
+
   // Potvrzení a tisk platby
   const handleConfirmPayment = async (method: "CASH" | "CARD") => {
     if (currentPayAmount <= 0) return;
     setIsPaying(true);
+    const usedVoucher = voucher ? { number: String(voucher.id).padStart(4, "0"), amount: Math.min(voucher.amount, currentPayAmount) } : undefined;
 
     // 1. Připravíme data pro tisk
     const itemsToPrint = splitMode
@@ -558,12 +584,16 @@ export default function TableDetailPage() {
       guestFilter === GUEST_ALL ? "" : guestFilter === GUEST_SHARED ? " – společné" : ` – ${guestFilter}`;
 
     // 2. OKAMŽITÝ TISK: Odešleme do tiskárny hned bez čekání na server!
-    printReceiptViaRawBT({
-      tableName: (table?.name || `Stůl ${tableId}`) + guestLabel,
-      items: itemsToPrint,
-      totalAmount: currentPayAmount,
-      paymentMethod: method,
-    });
+    //    S poukázkou až po potvrzení serverem (neplatná poukázka nesmí vytisknout účtenku)
+    const printNow = () =>
+      printReceiptViaRawBT({
+        tableName: (table?.name || `Stůl ${tableId}`) + guestLabel,
+        items: itemsToPrint,
+        totalAmount: currentPayAmount,
+        paymentMethod: method,
+        voucher: usedVoucher,
+      });
+    if (!usedVoucher) printNow();
 
     try {
       // Při vybraném hostovi se platí jen jeho položky (celé kusy)
@@ -573,10 +603,11 @@ export default function TableDetailPage() {
           .map(([id, qty]) => ({ itemId: Number(id), quantity: qty }))
         : servedItems.map((i) => ({ itemId: i.id, quantity: i.quantity }));
 
-      const payload =
-        splitMode || guestFilter !== GUEST_ALL
-          ? { paymentMethod: method, splitItems: splitItemsArray }
-          : { paymentMethod: method };
+      const payload = {
+        paymentMethod: method,
+        ...(splitMode || guestFilter !== GUEST_ALL ? { splitItems: splitItemsArray } : {}),
+        ...(voucher ? { voucherId: voucher.id } : {}),
+      };
 
       // 3. Zápis do databáze běží souběžně
       const res = await fetch(`/api/tables/${tableId}/pay`, {
@@ -585,8 +616,14 @@ export default function TableDetailPage() {
         body: JSON.stringify(payload),
       });
 
+      if (!res.ok && usedVoucher) {
+        const err = await res.json().catch(() => ({}));
+        setVoucherError(err.error || "Platbu se nepodařilo uložit");
+        return;
+      }
       if (res.ok) {
-        setIsPayModalOpen(false);
+        if (usedVoucher) printNow();
+        closePayModal();
         // Celý stůl zaplacen -> zpět na mapu; jinak zůstat (další hosté / zbytek)
         const wasFullPay = currentPayAmount === tableTotalSum;
         setSplitMode(false);
@@ -1099,6 +1136,56 @@ export default function TableDetailPage() {
               {splitMode ? "Částečná úhrada vybraných položek" : "Celý účet stolu"}
             </p>
 
+            {/* Dárková poukázka – odečte se z účtu, zbytek se doplatí hotově/kartou */}
+            <div className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-3 text-left space-y-2">
+              {voucher ? (
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <span className="block text-xs font-black text-emerald-900">
+                      🎁 Poukázka č. {String(voucher.id).padStart(4, "0")}: −{Math.min(voucher.amount, currentPayAmount).toLocaleString("cs-CZ")} Kč
+                    </span>
+                    {voucher.amount > currentPayAmount && (
+                      <span className="block text-[10px] text-emerald-800">
+                        Poukázka je jednorázová – zbylých {(voucher.amount - currentPayAmount).toLocaleString("cs-CZ")} Kč propadá
+                      </span>
+                    )}
+                  </div>
+                  <button onClick={() => { setVoucher(null); setVoucherInput(""); }} disabled={isPaying} className="text-xs font-bold text-red-600 cursor-pointer">
+                    Odebrat
+                  </button>
+                </div>
+              ) : (
+                <div className="flex gap-2">
+                  <input
+                    inputMode="numeric"
+                    placeholder="🎁 Číslo poukázky"
+                    value={voucherInput}
+                    onChange={(e) => setVoucherInput(e.target.value.replace(/\D/g, ""))}
+                    className="min-w-0 flex-1 rounded-xl border border-emerald-200 bg-white px-3 py-2 text-sm font-bold outline-none focus:ring-2 focus:ring-emerald-700"
+                  />
+                  <button onClick={handleCheckVoucher} disabled={isPaying || !voucherInput} className="rounded-xl bg-emerald-800 px-3 py-2 text-xs font-bold text-white cursor-pointer disabled:opacity-40">
+                    Ověřit
+                  </button>
+                </div>
+              )}
+              {voucherError && <p className="text-xs font-bold text-red-600">{voucherError}</p>}
+            </div>
+
+            {voucher && (
+              <p className="text-lg font-black text-slate-900">
+                Doplatit: {Math.max(0, currentPayAmount - voucher.amount).toLocaleString("cs-CZ")} Kč
+              </p>
+            )}
+
+            {voucher && voucher.amount >= currentPayAmount ? (
+              <button
+                disabled={isPaying}
+                onClick={() => handleConfirmPayment("CASH")}
+                className="w-full py-4 rounded-2xl bg-emerald-800 hover:bg-emerald-700 active:scale-95 text-white font-black text-sm shadow-xs transition cursor-pointer"
+              >
+                🎁 Zaplatit poukázkou
+              </button>
+            ) : (
             <div className="grid grid-cols-2 gap-3 pt-2">
               <button
                 disabled={isPaying}
@@ -1118,9 +1205,10 @@ export default function TableDetailPage() {
                 <span>Karta</span>
               </button>
             </div>
+            )}
 
             <button
-              onClick={() => setIsPayModalOpen(false)}
+              onClick={closePayModal}
               disabled={isPaying}
               className="w-full py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold text-xs transition cursor-pointer"
             >

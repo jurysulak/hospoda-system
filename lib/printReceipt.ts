@@ -14,6 +14,7 @@ interface PrintReceiptParams {
   paymentMethod: "CASH" | "CARD";
   isDuplicate?: boolean;    // <-- Přidáno: označení kopie
   paymentDate?: Date;       // <-- Přidáno: zachování původního času platby
+  voucher?: { number: string; amount: number }; // část uhrazená dárkovou poukázkou
 }
 
 function stripAccents(str: string): string {
@@ -52,6 +53,7 @@ export function printReceiptViaRawBT({
   paymentMethod,
   isDuplicate = false,
   paymentDate,
+  voucher,
 }: PrintReceiptParams) {
   const dateObj = paymentDate ? new Date(paymentDate) : new Date();
   const dateStr = dateObj.toLocaleDateString("cs-CZ");
@@ -103,10 +105,20 @@ export function printReceiptViaRawBT({
       justify("CELKEM CZK:", `${totalAmount.toLocaleString("cs-CZ")} Kč`) +
       "\x1b!\x00"
   );
+  if (voucher && voucher.amount > 0) {
+    lines.push(justify(`Darkova poukazka c. ${voucher.number}:`, `-${voucher.amount.toLocaleString("cs-CZ")} Kč`));
+    lines.push(
+      "\x1b!\x08" +
+        justify("DOPLATEK:", `${(totalAmount - voucher.amount).toLocaleString("cs-CZ")} Kč`) +
+        "\x1b!\x00"
+    );
+  }
   lines.push(
     justify(
       "Způsob úhrady:",
-      paymentMethod?.toUpperCase() === "CARD" ? "KARTA" : "HOTOVOST"
+      voucher && voucher.amount >= totalAmount
+        ? "POUKAZKA"
+        : (paymentMethod?.toUpperCase() === "CARD" ? "KARTA" : "HOTOVOST") + (voucher?.amount ? " + POUKAZKA" : "")
     )
   );
   lines.push(doubleDivider);
@@ -241,6 +253,7 @@ export function printMonthlySummaryViaRawBT(params: {
   days: Array<{ date: string; total: number; count: number }>; // date = "YYYY-MM-DD"
   expensesTotal?: number;
   staffTotal?: number; // konzumace personálu – mimo tržbu
+  voucherTotal?: number; // uhrazeno poukázkami – mimo tržbu
   byProduct?: Array<{ productName: string; totalQuantity: number; totalAmount: number }>;
 }) {
   const kc = (n: number) => `${n.toLocaleString("cs-CZ")} Kc`;
@@ -267,6 +280,9 @@ export function printMonthlySummaryViaRawBT(params: {
   if (params.staffTotal) {
     lines.push(divider);
     lines.push(justify("Personál (mimo tržbu):", kc(params.staffTotal)));
+  }
+  if (params.voucherTotal) {
+    lines.push(justify("Uhrazeno poukázkami (mimo tržbu):", kc(params.voucherTotal)));
   }
 
   lines.push(divider, center("TRŽBY PO DNECH"), divider);

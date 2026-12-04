@@ -147,6 +147,9 @@ model Payment {
   amount        Int
   paymentMethod String? // "cash", "card", "voucher"
   receiptNumber String? // <-- Přidej tento řádek
+  // Část účtu uhrazená dárkovou poukázkou – není to tržba (ta byla při prodeji poukázky)
+  voucherAmount Int     @default(0)
+  voucherId     Int?
   cancelledAt   DateTime? // Kdy byla platba stornována (null = platná). Stornované se nezapočítávají do tržeb.
   createdAt     DateTime @default(now())
 
@@ -207,6 +210,9 @@ model Voucher {
   validUntil DateTime  // poslední den platnosti (poledne UTC)
   note       String?   // pro koho / poznámka
   redeemedAt DateTime? // kdy byla uplatněna
+  saleMethod        String @default("FREE") // "CASH" | "CARD" (prodej = tržba + EET) | "FREE" (dárek od hospody)
+  salePaymentId     Int?   // platba za prodej poukázky
+  redeemedPaymentId Int?   // platba stolu, kterou byla uplatněna
   createdAt  DateTime  @default(now())
 }
 

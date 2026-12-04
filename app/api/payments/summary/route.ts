@@ -67,13 +67,15 @@ export async function GET(req: Request) {
     const byTableMap: Record<string, number> = {};
 
     for (const payment of payments) {
-      totalAmount += payment.amount;
+      // Část uhrazená dárkovou poukázkou není tržba (tou byl prodej poukázky)
+      const paid = payment.amount - payment.voucherAmount;
+      totalAmount += paid;
 
       if (payment.paymentMethod === "CARD") {
-        cardTotal += payment.amount;
+        cardTotal += paid;
       } else {
         // Vše ostatní považujeme za hotovost (CASH)
-        cashTotal += payment.amount;
+        cashTotal += paid;
       }
 
       const tableName = payment.order.table?.name || "Neznámý stůl";

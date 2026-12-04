@@ -13,6 +13,8 @@ type PaymentRecord = {
   createdAt: string;
   receiptNumber?: string | null;
   cancelledAt?: string | null;
+  voucherAmount?: number;
+  voucherId?: number | null;
   order: {
     id: number;
     table: {
@@ -134,6 +136,9 @@ export default function PaymentsPage() {
       paymentMethod: payment.paymentMethod?.toUpperCase() === "CARD" ? "CARD" : "CASH",
       isDuplicate: true,
       paymentDate: new Date(payment.createdAt),
+      voucher: payment.voucherAmount && payment.voucherId
+        ? { number: String(payment.voucherId).padStart(4, "0"), amount: payment.voucherAmount }
+        : undefined,
     });
   };
 
@@ -221,11 +226,16 @@ export default function PaymentsPage() {
                                 : "bg-emerald-100 text-emerald-800"
                             }`}
                           >
-                            {p.paymentMethod === "CARD" ? "💳 Kartou" : "💵 Hotově"}
+                            {p.paymentMethod === "CARD" ? "💳 Kartou" : p.paymentMethod === "VOUCHER" ? "🎁 Poukázkou" : "💵 Hotově"}
                           </span>
                         </td>
                         <td className="px-5 py-3.5 font-black text-base text-slate-900">
                           {p.amount} Kč
+                          {!!p.voucherAmount && (
+                            <span className="block text-[11px] font-bold text-emerald-700">
+                              🎁 z toho poukázka č. {String(p.voucherId).padStart(4, "0")}: {p.voucherAmount} Kč
+                            </span>
+                          )}
                         </td>
                         <td className="px-5 py-3.5 text-right">
                           <div className="flex items-center justify-end gap-2">

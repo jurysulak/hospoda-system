@@ -51,6 +51,7 @@ export async function GET(request: Request) {
         let monthTotal = 0;
         let monthCash = 0;
         let monthCard = 0;
+        let monthVoucher = 0; // uhrazeno poukázkami (není tržba)
         // Prodej podle položek za celý měsíc (pro tisk měsíčního souhrnu)
         const productMap: Record<string, { productName: string; totalQuantity: number; totalAmount: number }> = {};
 
@@ -89,21 +90,26 @@ export async function GET(request: Request) {
                 };
             }
 
-            dailyMap[dateKey].total += p.amount;
+            // Tržba = co host zaplatil hotově/kartou; část uhrazená poukázkou se počítá zvlášť
+            // (tržbou byla už při prodeji poukázky)
+            const paid = p.amount - p.voucherAmount;
+            monthVoucher += p.voucherAmount;
+            dailyMap[dateKey].total += paid;
             dailyMap[dateKey].count += 1;
-            monthTotal += p.amount;
+            monthTotal += paid;
 
             if (p.paymentMethod === "CARD") {
-                dailyMap[dateKey].card += p.amount;
-                monthCard += p.amount;
+                dailyMap[dateKey].card += paid;
+                monthCard += paid;
             } else {
-                dailyMap[dateKey].cash += p.amount;
-                monthCash += p.amount;
+                dailyMap[dateKey].cash += paid;
+                monthCash += paid;
             }
 
             dailyMap[dateKey].payments.push({
                 id: p.id,
                 amount: p.amount,
+                voucherAmount: p.voucherAmount,
                 method: p.paymentMethod || "CASH",
                 tableName: p.order?.table?.name || "Stůl",
                 time: d.toLocaleTimeString("cs-CZ", { hour: "2-digit", minute: "2-digit" }),
@@ -117,6 +123,7 @@ export async function GET(request: Request) {
             monthTotal,
             monthCash,
             monthCard,
+            monthVoucher,
             paymentCount: payments.length - staffCount,
             staffTotal,
             staffCount,

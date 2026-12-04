@@ -1,9 +1,14 @@
 // app/api/tables/[id]/pay/route.ts
+import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { NextResponse, after } from "next/server";
-import { eetEnabled, sendNewAndFlush } from "@/lib/eet/send";
+import { sendNewAndFlush } from "@/lib/eet/send";
+import { createSaleEetRecord } from "@/lib/eet/record";
+import { pragueToday } from "@/lib/reservations";
 
 export const dynamic = "force-dynamic";
+
+class VoucherError extends Error {}
 
 export async function POST(
   req: Request,
@@ -16,6 +21,8 @@ export async function POST(
 
     const { paymentMethod = "CASH" } = body;
     const selectedItems = body.splitItems || body.items;
+    // Dárková poukázka (číslo = id) – odečte se z účtu, zbytek se platí normálně
+    const voucherId = Number(body.voucherId) > 0 ? Number(body.voucherId) : null;
 
     if (isNaN(tableId)) {
       return NextResponse.json({ error: "Neplatné ID stolu" }, { status: 400 });
@@ -86,6 +93,37 @@ export async function POST(
     }
 
     const result = await prisma.$transaction(async (tx) => {
+      // Platba (+ případné uplatnění poukázky a záznam EET) k danému účtu
+      const createPayment = async (orderId: number) => {
+        let voucherAmount = 0;
+        if (voucherId) {
+          const v = await tx.voucher.findUnique({ where: { id: voucherId } });
+          if (!v) throw new VoucherError("Poukázka neexistuje");
+          if (v.redeemedAt) throw new VoucherError("Poukázka už byla uplatněna");
+          if (v.validUntil.toISOString().slice(0, 10) < pragueToday()) throw new VoucherError("Poukázce vypršela platnost");
+          // Poukázka je jednorázová – když je účet menší, zbytek propadá
+          voucherAmount = Math.min(v.amount, paymentAmount);
+        }
+        const payment = await tx.payment.create({
+          data: {
+            orderId,
+            amount: paymentAmount,
+            paymentMethod: paymentAmount - voucherAmount > 0 ? paymentMethod : "VOUCHER",
+            voucherAmount,
+            voucherId,
+          },
+        });
+        if (voucherId) {
+          const used = await tx.voucher.updateMany({
+            where: { id: voucherId, redeemedAt: null },
+            data: { redeemedAt: new Date(), redeemedPaymentId: payment.id },
+          });
+          if (used.count === 0) throw new VoucherError("Poukázka už byla uplatněna");
+        }
+        const eetId = await createSaleEetRecord(tx as Prisma.TransactionClient, payment);
+        return { payment, eetId };
+      };
+
       if (isPartialPay) {
         // 1. Vytvoříme samostatnou uzavřenou objednávku jen pro tyto zaplacené kusy
         const paidOrder = await tx.order.create({
@@ -100,13 +138,7 @@ export async function POST(
         });
 
         // 2. Navážeme platbu přímo na tuto novou objednávku (pro přesné kopie účtenek)
-        const payment = await tx.payment.create({
-          data: {
-            orderId: paidOrder.id,
-            amount: paymentAmount,
-            paymentMethod,
-          },
-        });
+        const paid = await createPayment(paidOrder.id);
 
         // 3. Z původního stolu odečteme zaplacené kusy
         for (const sel of selectedItems) {
@@ -145,17 +177,10 @@ export async function POST(
           });
         }
 
-        const eetId = await createEetRecord(tx, payment);
-        return { payment, eetId };
+        return paid;
       } else {
         // Platba celého stolu najednou
-        const payment = await tx.payment.create({
-          data: {
-            orderId: order.id,
-            amount: paymentAmount,
-            paymentMethod,
-          },
-        });
+        const paid = await createPayment(order.id);
 
         await tx.order.update({
           where: { id: order.id },
@@ -170,31 +195,22 @@ export async function POST(
           data: { status: "open" },
         });
 
-        const eetId = await createEetRecord(tx, payment);
-        return { payment, eetId };
+        return paid;
       }
     });
 
     // EET: odeslání až po odpovědi, ať obsluha nečeká na finanční správu
-    if (result.eetId !== null) after(() => sendNewAndFlush(result.eetId));
+    if (result.eetId !== null) after(() => sendNewAndFlush(result.eetId!));
 
     return NextResponse.json({ success: true, payment: result.payment });
   } catch (error) {
+    if (error instanceof VoucherError) {
+      return NextResponse.json({ error: error.message }, { status: 400 });
+    }
     console.error("Chyba při platbě:", error);
     return NextResponse.json(
       { error: "Chyba při zpracování platby" },
       { status: 500 }
     );
   }
-}
-// Záznam evidované tržby vzniká ve stejné transakci jako platba – nic se neztratí ani při výpadku.
-async function createEetRecord(
-  tx: Parameters<Parameters<typeof prisma.$transaction>[0]>[0],
-  payment: { id: number; amount: number; createdAt: Date }
-): Promise<number | null> {
-  if (!eetEnabled()) return null;
-  const rec = await tx.eetRecord.create({
-    data: { paymentId: payment.id, kind: "SALE", amount: payment.amount, datTrzby: payment.createdAt },
-  });
-  return rec.id;
 }

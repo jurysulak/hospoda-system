@@ -1,0 +1,6 @@
+-- Platba poukázkou + prodej poukázky jako tržba
+ALTER TABLE "Payment" ADD COLUMN IF NOT EXISTS "voucherAmount" INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE "Payment" ADD COLUMN IF NOT EXISTS "voucherId" INTEGER;
+ALTER TABLE "Voucher" ADD COLUMN IF NOT EXISTS "saleMethod" TEXT NOT NULL DEFAULT 'FREE';
+ALTER TABLE "Voucher" ADD COLUMN IF NOT EXISTS "salePaymentId" INTEGER;
+ALTER TABLE "Voucher" ADD COLUMN IF NOT EXISTS "redeemedPaymentId" INTEGER;

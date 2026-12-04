@@ -40,6 +40,7 @@ interface CalendarResponse {
   expensesTotal?: number;
   staffTotal?: number;
   staffCount?: number;
+  monthVoucher?: number;
   staffByDay?: Record<string, number>;
 }
 
@@ -305,6 +306,7 @@ export default function SummaryPage() {
                 byProduct: data.byProduct,
                 expensesTotal: data.expensesTotal,
                 staffTotal: data.staffTotal,
+                voucherTotal: data.monthVoucher,
               })
             }
             className="px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 active:scale-95 text-white font-bold text-xs flex items-center gap-1.5 transition cursor-pointer shadow-xs disabled:opacity-40"
@@ -383,6 +385,11 @@ export default function SummaryPage() {
             <span className="text-[11px] font-bold text-emerald-700 mt-0.5 block">
               {data?.paymentCount || 0} uzavřených účtů
             </span>
+            {!!data?.monthVoucher && (
+              <span className="text-[11px] font-bold text-emerald-800 mt-0.5 block">
+                🎁 + {data.monthVoucher.toLocaleString("cs-CZ")} Kč uhrazeno poukázkami (mimo tržbu)
+              </span>
+            )}
           </div>
 
           <div className="rounded-2xl border border-blue-200 bg-blue-50/80 p-4 shadow-xs">

@@ -8,7 +8,9 @@ import { renderVoucher } from "@/lib/voucherImage";
 // Písmo jako v návrhu poukázky
 const cinzel = Cinzel({ subsets: ["latin", "latin-ext"], weight: ["400", "700"] });
 
-type Voucher = { id: number; amount: number; validUntil: string; note: string | null; redeemedAt: string | null; createdAt: string };
+type Voucher = { id: number; amount: number; validUntil: string; note: string | null; redeemedAt: string | null; createdAt: string; saleMethod: string; redeemedPaymentId: number | null };
+
+const SALE = { CASH: "💵 Hotově", CARD: "💳 Kartou", FREE: "🎁 Zdarma (dárek)" } as const;
 
 const inputCls = "w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-emerald-800";
 const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -24,6 +26,8 @@ export default function VouchersPage() {
   const [amount, setAmount] = useState("");
   const [validUntil, setValidUntil] = useState(ymd(inYear));
   const [note, setNote] = useState("");
+  // Jak byla poukázka zaplacena: hotově/kartou = tržba + EET, zdarma = dárek od hospody
+  const [saleMethod, setSaleMethod] = useState<keyof typeof SALE>("CASH");
   const [list, setList] = useState<Voucher[]>([]);
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState<{ v: Voucher; url: string } | null>(null);
@@ -50,7 +54,7 @@ export default function VouchersPage() {
       const res = await fetch("/api/vouchers", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ amount: Number(amount), validUntil, note }),
+        body: JSON.stringify({ amount: Number(amount), validUntil, note, saleMethod }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) return alert(data.error || "Nepodařilo se vytvořit poukázku");
@@ -123,6 +127,18 @@ export default function VouchersPage() {
               <span className="block text-[11px] font-black uppercase tracking-wider text-slate-500 mb-1">Pro koho / poznámka (netiskne se)</span>
               <input className={inputCls} value={note} onChange={(e) => setNote(e.target.value)} />
             </label>
+            <div>
+              <span className="block text-[11px] font-black uppercase tracking-wider text-slate-500 mb-1">Zaplaceno</span>
+              <div className="flex flex-wrap gap-1.5">
+                {(Object.keys(SALE) as (keyof typeof SALE)[]).map((k) => (
+                  <button key={k} type="button" onClick={() => setSaleMethod(k)}
+                    className={`rounded-lg px-2.5 py-1.5 text-xs font-bold border cursor-pointer ${saleMethod === k ? "bg-emerald-900 text-white border-emerald-900" : "bg-white text-slate-700 border-slate-200"}`}>
+                    {SALE[k]}
+                  </button>
+                ))}
+              </div>
+              <p className="mt-1 text-[10px] text-slate-400">Hotově/kartou se zapíše do tržeb (a EET). Při placení stolu poukázkou se už znovu nepočítá.</p>
+            </div>
             <button disabled={busy || !amount || !validUntil} onClick={create}
               className="w-full rounded-xl bg-emerald-900 hover:bg-emerald-950 text-white py-3 text-sm font-bold cursor-pointer disabled:opacity-50">
               🎁 Vytvořit poukázku
@@ -143,16 +159,20 @@ export default function VouchersPage() {
                         č. {num(v.id)} · {v.amount.toLocaleString("cs-CZ")} Kč
                       </span>
                       <span className="block text-[11px] text-slate-500 truncate">
-                        platí do {czDate(v.validUntil)}
+                        platí do {czDate(v.validUntil)} · {SALE[v.saleMethod as keyof typeof SALE] ?? v.saleMethod}
                         {v.note && ` · ${v.note}`}
                         {v.redeemedAt && ` · uplatněna ${new Date(v.redeemedAt).toLocaleDateString("cs-CZ")}`}
                       </span>
                     </button>
                     <span className={`shrink-0 rounded-lg px-2 py-0.5 text-[10px] font-black uppercase ${s.c}`}>{s.t}</span>
-                    <button disabled={busy} onClick={() => (v.redeemedAt || confirm(`Uplatnit poukázku č. ${num(v.id)} (${v.amount} Kč)?`)) && call(`/api/vouchers/${v.id}`, "PATCH", { redeemed: !v.redeemedAt })}
-                      className="shrink-0 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 cursor-pointer">
-                      {v.redeemedAt ? "Vrátit" : "Uplatnit"}
-                    </button>
+                    {v.redeemedPaymentId ? (
+                      <span className="shrink-0 text-[10px] font-bold text-slate-400">u stolu</span>
+                    ) : (
+                      <button disabled={busy} onClick={() => (v.redeemedAt || confirm(`Uplatnit poukázku č. ${num(v.id)} (${v.amount} Kč)?`)) && call(`/api/vouchers/${v.id}`, "PATCH", { redeemed: !v.redeemedAt })}
+                        className="shrink-0 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 cursor-pointer">
+                        {v.redeemedAt ? "Vrátit" : "Uplatnit"}
+                      </button>
+                    )}
                   </li>
                 );
               })}
@@ -170,9 +190,9 @@ export default function VouchersPage() {
             <div className="flex flex-wrap gap-2">
               <button onClick={() => window.print()} className="rounded-xl bg-emerald-900 text-white px-5 py-3 text-sm font-bold cursor-pointer">🖨️ Vytisknout</button>
               <a href={preview.url} download={`poukaz-${num(preview.v.id)}.jpg`} className="rounded-xl bg-slate-900 text-white px-5 py-3 text-sm font-bold">⬇️ Stáhnout</a>
-              {!preview.v.redeemedAt && list.length > 0 && list[0].id === preview.v.id && (
-                <button onClick={async () => confirm("Smazat tuto poukázku (vytvořenou omylem)?") && (await call(`/api/vouchers/${preview.v.id}`, "DELETE"), setPreview(null))}
-                  className="rounded-xl bg-red-50 text-red-700 px-4 py-3 text-sm font-bold cursor-pointer">Smazat</button>
+              {!preview.v.redeemedAt && (
+                <button onClick={async () => confirm(preview.v.saleMethod === "FREE" ? "Zrušit tuto poukázku?" : "Zrušit tuto poukázku? Její prodej se stornuje i v tržbách (a EET).") && (await call(`/api/vouchers/${preview.v.id}`, "DELETE"), setPreview(null))}
+                  className="rounded-xl bg-red-50 text-red-700 px-4 py-3 text-sm font-bold cursor-pointer">Zrušit poukázku</button>
               )}
               <button onClick={() => setPreview(null)} className="ml-auto rounded-xl bg-slate-100 px-4 py-3 text-sm font-bold cursor-pointer">Zavřít</button>
             </div>

@@ -50,8 +50,19 @@ export async function POST(
       return NextResponse.json({ error: "Platba už byla stornována" }, { status: 409 });
     }
 
+    // Prodej dárkové poukázky se ruší v sekci Poukázky (smazáním), ne tady
+    const soldVoucher = await prisma.voucher.findFirst({ where: { salePaymentId: paymentId } });
+    if (soldVoucher) {
+      return NextResponse.json(
+        { error: `Jde o prodej poukázky č. ${String(soldVoucher.id).padStart(4, "0")} – zruš ji v sekci Poukázky.` },
+        { status: 409 }
+      );
+    }
+
     const paidOrder = payment.order;
     const tableId = paidOrder.tableId;
+    // Do EET jde jen to, co bylo skutečně zaplaceno (bez části uhrazené poukázkou)
+    const paidAmount = payment.amount - payment.voucherAmount;
 
     const eetId = await prisma.$transaction(async (tx) => {
       // 1. Platba zůstává v historii, jen se označí jako stornovaná
@@ -64,11 +75,19 @@ export async function POST(
       if (marked.count === 0) throw new Error("ALREADY_CANCELLED");
 
       // EET: storno = nová tržba se zápornou částkou v okamžiku vrácení peněz (bez vazby na původní zprávu)
-      const eetRec = eetEnabled()
+      const eetRec = eetEnabled() && paidAmount > 0
         ? await tx.eetRecord.create({
-            data: { paymentId, kind: "STORNO", amount: -payment.amount, datTrzby: cancelledAt },
+            data: { paymentId, kind: "STORNO", amount: -paidAmount, datTrzby: cancelledAt },
           })
         : null;
+
+      // Uplatněná poukázka je zase platná
+      if (payment.voucherId) {
+        await tx.voucher.updateMany({
+          where: { id: payment.voucherId, redeemedPaymentId: paymentId },
+          data: { redeemedAt: null, redeemedPaymentId: null },
+        });
+      }
 
       // 2. Zaplacený účet se označí jako stornovaný (položky v něm zůstanou kvůli historii a kopii účtenky)
       await tx.order.update({
