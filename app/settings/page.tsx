@@ -1,87 +1,78 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
 
+const FIELDS = [
+  ["code", "Současný PIN"],
+  ["newPin", "Nový PIN (4 až 8 číslic)"],
+  ["repeat", "Nový PIN znovu"],
+] as const;
+
+const EMPTY = { code: "", newPin: "", repeat: "" };
+
+// Změna jednotného PINu (storno, souhrn, výdaje)
 export default function SettingsPage() {
-  const [currentPin, setCurrentPin] = useState("1234");
-  const [newPin, setNewPin] = useState("");
-  const [message, setMessage] = useState("");
+  const [form, setForm] = useState(EMPTY);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
 
-  useEffect(() => {
-    const saved = localStorage.getItem("gastro_summary_pin");
-    if (saved) setCurrentPin(saved);
-  }, []);
-
-  const handleSavePin = (e: React.FormEvent) => {
+  const save = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (newPin.length !== 4 || !/^\d+$/.test(newPin)) {
-      setMessage("❌ PIN musí mít přesně 4 číslice!");
-      return;
+    if (!/^\d{4,8}$/.test(form.newPin)) return setMsg({ ok: false, text: "Nový PIN musí mít 4 až 8 číslic" });
+    if (form.newPin !== form.repeat) return setMsg({ ok: false, text: "Nové PINy se neshodují" });
+    setBusy(true);
+    try {
+      const res = await fetch("/api/pin", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code: form.code, newPin: form.newPin }),
+      });
+      if (res.ok) {
+        setForm(EMPTY);
+        setMsg({ ok: true, text: "✓ PIN je změněný na všech zařízeních" });
+      } else {
+        setMsg({ ok: false, text: (await res.json().catch(() => ({}))).error || "PIN se nepodařilo změnit" });
+      }
+    } catch {
+      setMsg({ ok: false, text: "Chyba spojení se serverem" });
+    } finally {
+      setBusy(false);
     }
-    localStorage.setItem("gastro_summary_pin", newPin);
-    setCurrentPin(newPin);
-    setNewPin("");
-    setMessage("✅ PIN byl úspěšně změněn.");
-    setTimeout(() => setMessage(""), 3000);
   };
 
   return (
     <main className="min-h-screen bg-slate-100 p-4 sm:p-6 select-none">
       <div className="mx-auto max-w-lg space-y-6">
         <div className="flex items-center gap-3">
-          <Link
-            href="/"
-            className="rounded-xl bg-white px-3.5 py-2 text-xs font-bold text-slate-700 shadow-xs hover:bg-slate-50 transition"
-          >
+          <Link href="/" className="rounded-xl bg-white px-3.5 py-2 text-xs font-bold text-slate-700 shadow-xs hover:bg-slate-50 transition">
             ← Zpět
           </Link>
-          <h1 className="text-2xl font-black text-slate-900 tracking-tight">
-            Nastavení systému
-          </h1>
+          <h1 className="text-2xl font-black text-slate-900 tracking-tight">🔒 Změna PINu</h1>
         </div>
 
-        <div className="rounded-3xl bg-white p-6 shadow-xs border border-slate-200">
-          <h2 className="text-base font-black text-slate-900 flex items-center gap-2">
-            🔒 Zabezpečení denního souhrnu
-          </h2>
-          <p className="text-xs text-slate-500 mt-1">
-            Zde si nastavíš 4místný číselný kód, kterým se odemykají denní tržby.
-          </p>
-
-          <div className="mt-4 p-3 bg-slate-50 rounded-2xl border border-slate-100 text-xs text-slate-600">
-            Aktuální PIN: <span className="font-black text-slate-900 text-sm tracking-widest">{currentPin}</span>
-          </div>
-
-          <form onSubmit={handleSavePin} className="mt-4 space-y-3">
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                Nový 4místný PIN
-              </label>
+        <form onSubmit={save} className="rounded-3xl bg-white p-6 shadow-xs border border-slate-200 space-y-4">
+          <p className="text-sm text-slate-600">Jeden PIN platí pro storno, denní souhrn i výdaje.</p>
+          {FIELDS.map(([k, label]) => (
+            <label key={k} className="block">
+              <span className="block text-xs font-bold text-slate-700 mb-1">{label}</span>
               <input
                 type="password"
-                maxLength={4}
-                placeholder="např. 2580"
-                value={newPin}
-                onChange={(e) => setNewPin(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-center text-lg font-black tracking-widest text-slate-900 outline-none focus:ring-2 focus:ring-slate-900"
+                inputMode="numeric"
+                autoComplete="off"
+                maxLength={8}
+                value={form[k]}
+                onChange={(e) => { setMsg(null); setForm({ ...form, [k]: e.target.value.replace(/\D/g, "") }); }}
+                className="w-full text-center tracking-widest font-mono text-lg font-bold border border-slate-200 rounded-xl px-3 py-3 bg-slate-50 outline-none focus:ring-2 focus:ring-slate-900"
               />
-            </div>
-
-            <button
-              type="submit"
-              className="w-full rounded-2xl bg-slate-900 hover:bg-slate-800 active:scale-95 py-3 text-sm font-bold text-white shadow-xs transition cursor-pointer"
-            >
-              Uložit nový PIN
-            </button>
-          </form>
-
-          {message && (
-            <p className="mt-3 text-center text-xs font-bold text-slate-700">
-              {message}
-            </p>
-          )}
-        </div>
+            </label>
+          ))}
+          {msg && <p className={`text-sm font-bold ${msg.ok ? "text-emerald-700" : "text-red-600"}`}>{msg.text}</p>}
+          <button type="submit" disabled={busy || !form.code || !form.newPin || !form.repeat}
+            className="w-full py-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold transition cursor-pointer disabled:opacity-40">
+            {busy ? "Ukládám…" : "Změnit PIN"}
+          </button>
+        </form>
       </div>
     </main>
   );

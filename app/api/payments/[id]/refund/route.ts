@@ -1,18 +1,9 @@
 import { NextResponse, after } from "next/server";
 import { eetEnabled, sendNewAndFlush } from "@/lib/eet/send";
-import { timingSafeEqual } from "crypto";
+import { checkPin } from "@/lib/pin";
 import { prisma } from "@/lib/prisma";
 
 export const dynamic = "force-dynamic";
-
-// Kód storna se ověřuje jen na serveru (proměnná prostředí STORNO_PIN ve Vercelu / .env)
-function isValidStornoCode(code: unknown): boolean {
-  const expected = process.env.STORNO_PIN;
-  if (!expected || typeof code !== "string") return false;
-  const a = Buffer.from(code.trim());
-  const b = Buffer.from(expected);
-  return a.length === b.length && timingSafeEqual(a, b);
-}
 
 export async function POST(
   request: Request,
@@ -26,16 +17,10 @@ export async function POST(
       return NextResponse.json({ error: "Neplatné ID platby" }, { status: 400 });
     }
 
-    if (!process.env.STORNO_PIN) {
-      return NextResponse.json(
-        { error: "Kód storna není nastaven (STORNO_PIN). Storno není možné." },
-        { status: 503 }
-      );
-    }
-
     const body = await request.json().catch(() => ({}));
-    if (!isValidStornoCode(body?.code)) {
-      return NextResponse.json({ error: "Nesprávný kód storna" }, { status: 403 });
+    const pin = await checkPin(body?.code);
+    if (!pin.ok) {
+      return NextResponse.json({ error: pin.error }, { status: pin.status });
     }
 
     const payment = await prisma.payment.findUnique({

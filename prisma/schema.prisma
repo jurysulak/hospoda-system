@@ -258,3 +258,12 @@ model StockMovement {
   stockItem   StockItem @relation(fields: [stockItemId], references: [id])
   order       Order?    @relation(fields: [orderId], references: [id], onDelete: SetNull)
 }
+
+// Jednotný PIN pro storno, souhrn a výdaje (jediný řádek, id = 1).
+// hash = null → platí STORNO_PIN z Vercelu, dokud si obsluha PIN nezmění v aplikaci.
+model AppPin {
+  id            Int       @id @default(1)
+  hash          String?   // "sůl:scrypt"
+  failedCount   Int       @default(0)
+  lastAttemptAt DateTime?
+}

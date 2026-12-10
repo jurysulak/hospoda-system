@@ -101,9 +101,9 @@ export default function PaymentsPage() {
         }
       } else {
         const err = await res.json().catch(() => ({}));
-        if (res.status === 403) {
+        if (res.status === 403 || res.status === 429) {
           // Špatný kód – nechat okno otevřené a zkusit znovu
-          setStornoError(err.error || "Nesprávný kód storna");
+          setStornoError(err.error || "Nesprávný PIN");
           setStornoPin("");
         } else {
           closeStorno();
@@ -158,9 +158,14 @@ export default function PaymentsPage() {
               Historie plateb a storno
             </h1>
           </div>
-          <span className="text-xs font-bold text-slate-500">
-            Zobrazeno {payments.length} posledních plateb
-          </span>
+          <div className="flex items-center gap-3">
+            <span className="text-xs font-bold text-slate-500">
+              Zobrazeno {payments.length} posledních plateb
+            </span>
+            <Link href="/settings" className="rounded-xl bg-white px-3.5 py-2 text-xs font-bold text-slate-700 shadow-xs hover:bg-slate-50 transition">
+              🔒 Změnit PIN
+            </Link>
+          </div>
         </div>
 
         <EetStatusBanner />
@@ -280,7 +285,7 @@ export default function PaymentsPage() {
         </div>
       </div>
 
-      {/* Okno pro zadání kódu storna */}
+      {/* Okno pro zadání PINu */}
       {stornoTarget && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/60 p-4"
@@ -299,7 +304,7 @@ export default function PaymentsPage() {
                 {stornoTarget.amount} Kč · {stornoTarget.order?.table?.name || "Neznámý stůl"}
               </p>
               <p className="text-xs text-slate-400 mt-1">
-                Položky se vrátí na stůl. Zadej kód storna.
+                Položky se vrátí na stůl. Zadej PIN.
               </p>
             </div>
 
