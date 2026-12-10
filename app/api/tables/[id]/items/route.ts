@@ -84,7 +84,8 @@ export async function POST(
       return NextResponse.json({ error: "Produkt nenalezen" }, { status: 404 });
     }
 
-    // Zkontrolujeme, zda už stejná položka (se stejnou poznámkou) na účtu existuje
+    // Zkontrolujeme, zda už stejná položka (se stejnou poznámkou) na účtu existuje.
+    // K jídlu, které kuchyň už vydala (DONE), se nepřičítá – nová porce by se v kuchyni neukázala.
     const cleanNote = note?.trim() || null;
     const existingItem = await prisma.orderItem.findFirst({
       where: {
@@ -92,7 +93,7 @@ export async function POST(
         productId: product.id,
         note: cleanNote,
         payerName,
-        status: { not: "PENDING" },
+        status: "SERVED",
       },
     });
 

@@ -1,50 +1,9 @@
 // app/api/kitchen/route.ts
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { isKitchenItem } from "@/lib/kitchen";
 
 export const dynamic = "force-dynamic";
-
-// Seznam zakázaných slov pro kuchyň (jak v kategorii, tak v názvu položky)
-const EXCLUDED_KEYWORDS = [
-  "drink",
-  "pochutin",
-  "jiné",
-  "jine",
-  "ostatní",
-  "ostatni",
-  "pivo",
-  "radegast",
-  "kozel",
-  "plzeň",
-  "pilsner",
-  "nealko",
-  "alko",
-  "alkohol",
-  "rum",
-  "vodka",
-  "fernet",
-  "slivovice",
-  "víno",
-  "vino",
-  "káva",
-  "kava",
-  "čaj",
-  "caj",
-  "espresso",
-  "limo",
-  "kofola",
-  "cola",
-  "fanta",
-  "sprite",
-  "tonic",
-  "džus",
-  "voda",
-  "mattoni",
-  "birell",
-  "panák",
-  "panak",
-  "teplé nápoje",
-];
 
 export async function GET() {
   try {
@@ -68,27 +27,16 @@ export async function GET() {
 
     const kitchenTickets = openOrders
       .map((order) => {
-        const foodItems = order.items.filter((item) => {
-          const cat = (item.product?.category || "").toLowerCase().trim();
-          const name = (item.productName || item.product?.name || "").toLowerCase().trim();
-
-          // Pokud jde o chuťovky k pivu, do kuchyně to VŽDYCKY jde
-          if (cat.includes("chuťovk") || cat.includes("chutovk") || name.includes("chuťovk")) {
-            return true;
-          }
-
-          const isExcluded = EXCLUDED_KEYWORDS.some(
-            (kw) => cat.includes(kw) || name.includes(kw)
-          );
-
-          return !isExcluded;
-        });
+        const foodItems = order.items.filter(isKitchenItem);
+        // Čekání se počítá od první nevydané položky, ne od otevření účtu (pivo může být o hodiny dřív)
+        const waiting = foodItems.filter((i) => i.status !== "DONE");
+        const since = (waiting.length > 0 ? waiting : foodItems).map((i) => i.createdAt.getTime());
 
         return {
           orderId: order.id,
           tableName: order.table?.name ?? `Stůl ${order.tableId}`,
           section: order.table?.section ?? "Vnitřek",
-          createdAt: order.createdAt,
+          createdAt: since.length > 0 ? new Date(Math.min(...since)) : order.createdAt,
           items: foodItems.map((item) => ({
             id: item.id,
             name: item.productName,

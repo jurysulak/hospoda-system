@@ -27,9 +27,13 @@ export default function KitchenPage() {
   const [showCompleted, setShowCompleted] = useState(false);
   const [audioUnlocked, setAudioUnlocked] = useState(false);
   const [isSummaryOpen, setIsSummaryOpen] = useState(false);
+  const [kitchenSummary, setKitchenSummary] = useState<{
+    sortedItems: { name: string; quantity: number }[];
+    totalPortions: number;
+  }>({ sortedItems: [], totalPortions: 0 });
 
   const isInitialLoadRef = useRef(true);
-  const prevPendingItemIdsRef = useRef<Set<number>>(new Set());
+  const prevPendingItemIdsRef = useRef<Map<number, number>>(new Map());
   const audioCtxRef = useRef<AudioContext | null>(null);
 
   // Inicializace a odemčení AudioContextu dotykem
@@ -97,11 +101,11 @@ export default function KitchenPage() {
       if (res.ok) {
         const data: KitchenTicket[] = await res.json();
 
-        const currentPendingIds = new Set<number>();
+        const currentPendingIds = new Map<number, number>(); // id položky → počet kusů
         data.forEach((ticket) => {
           ticket.items.forEach((item) => {
             if (item.status !== "DONE") {
-              currentPendingIds.add(item.id);
+              currentPendingIds.set(item.id, item.quantity);
             }
           });
         });
@@ -110,9 +114,9 @@ export default function KitchenPage() {
           isInitialLoadRef.current = false;
           prevPendingItemIdsRef.current = currentPendingIds;
         } else {
-          // Detekce nově přidaného jídla do kuchyně
+          // Detekce nového jídla nebo přidaného kusu
           const hasNew = Array.from(currentPendingIds).some(
-            (id) => !prevPendingItemIdsRef.current.has(id)
+            ([id, qty]) => qty > (prevPendingItemIdsRef.current.get(id) ?? 0)
           );
           if (hasNew) {
             playKitchenBell();
@@ -128,6 +132,18 @@ export default function KitchenPage() {
       setLoading(false);
     }
   }, [playKitchenBell]);
+
+  // Souhrn dne počítá server – včetně už zaplacených účtů
+  useEffect(() => {
+    const load = () =>
+      fetch("/api/kitchen/summary", { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => d && setKitchenSummary(d))
+        .catch(() => {});
+    load();
+    const interval = setInterval(load, 30000);
+    return () => clearInterval(interval);
+  }, [isSummaryOpen]);
 
   useEffect(() => {
     fetchTickets();
@@ -213,26 +229,6 @@ export default function KitchenPage() {
   );
 
   const displayedTickets = showCompleted ? completedTickets : activeTickets;
-
-  // Agregace všech jídel ze všech dnešních ticketů (aktivních i hotových)
-  const kitchenSummary = (() => {
-    const counts: Record<string, number> = {};
-    let totalPortions = 0;
-
-    for (const ticket of tickets) {
-      for (const item of ticket.items) {
-        const cleanName = item.name.trim();
-        counts[cleanName] = (counts[cleanName] || 0) + item.quantity;
-        totalPortions += item.quantity;
-      }
-    }
-
-    const sortedItems = Object.entries(counts)
-      .map(([name, quantity]) => ({ name, quantity }))
-      .sort((a, b) => b.quantity - a.quantity);
-
-    return { sortedItems, totalPortions };
-  })();
 
   return (
     <main
