@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { businessDate } from "@/lib/businessDay";
 
 export const dynamic = "force-dynamic";
 
@@ -12,8 +13,9 @@ export default async function PaymentsByDaysPage() {
   const grouped: Record<string, number> = {};
 
   for (const payment of payments) {
-    const date = new Date(payment.createdAt);
-    const key = date.toLocaleDateString("cs-CZ");
+    // Obchodní den: směna přes půlnoc patří do dne, kdy začala
+    const [y, m, d] = businessDate(new Date(payment.createdAt)).split("-");
+    const key = `${Number(d)}. ${Number(m)}. ${y}`;
     grouped[key] = (grouped[key] || 0) + payment.amount;
   }
 

@@ -131,6 +131,7 @@ export function printReceiptViaRawBT({
 
 // Denní uzávěrka / Z-Report
 interface SummaryPrintParams {
+  day?: string; // obchodní den "YYYY-MM-DD"
   totalAmount: number;
   paymentCount: number;
   cashAmount?: number;
@@ -153,6 +154,7 @@ export function printDailySummaryViaRawBT(summary: SummaryPrintParams) {
     center("IČO: 73174475"),
     divider,
     "\x1b!\x08" + center("DENNÍ UZÁVĚRKA / SOUHRN") + "\x1b!\x00",
+    ...(summary.day ? [justify("Den:", summary.day.split("-").reverse().map(Number).join(". "))] : []),
     justify("Datum tisku:", `${dateStr} ${timeStr}`),
     doubleDivider,
     justify("Počet plateb:", String(summary.paymentCount)),

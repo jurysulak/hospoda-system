@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { NextResponse } from "next/server";
+import { businessDayRange, businessToday } from "@/lib/businessDay";
 
 export const dynamic = "force-dynamic";
 
@@ -8,34 +9,12 @@ export async function GET(req: Request) {
     const { searchParams } = new URL(req.url);
     const dateParam = searchParams.get("date"); // formát YYYY-MM-DD
 
-    // Pokud datum není zadáno, vezme se dnešek
-    const targetDate = dateParam ? new Date(dateParam) : new Date();
-
-    const startOfDay = new Date(
-      targetDate.getFullYear(),
-      targetDate.getMonth(),
-      targetDate.getDate(),
-      0,
-      0,
-      0,
-      0
-    );
-    const endOfDay = new Date(
-      targetDate.getFullYear(),
-      targetDate.getMonth(),
-      targetDate.getDate(),
-      23,
-      59,
-      59,
-      999
-    );
+    // Obchodní den (od 6:00 do 6:00 dalšího dne); bez data se vezme dnešní
+    const day = dateParam && /^\d{4}-\d{2}-\d{2}$/.test(dateParam) ? dateParam : businessToday();
 
     const payments = await prisma.payment.findMany({
       where: {
-        createdAt: {
-          gte: startOfDay,
-          lte: endOfDay,
-        },
+        createdAt: businessDayRange(day),
         // Stornované platby se do tržeb nezapočítávají
         cancelledAt: null,
         // Vyřazení stolu Personál z tržeb a denního souhrnu
@@ -88,7 +67,7 @@ export async function GET(req: Request) {
     }));
 
     return NextResponse.json({
-      date: startOfDay.toISOString().split("T")[0],
+      date: day,
       totalAmount,
       cashTotal,
       cardTotal,

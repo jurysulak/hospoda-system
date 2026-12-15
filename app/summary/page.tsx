@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import PinGate from "@/app/components/PinGate";
+import { businessToday } from "@/lib/businessDay";
 import { printDailySummaryViaRawBT, printMonthlySummaryViaRawBT, printReceiptViaRawBT } from "@/lib/printReceipt";
 
 interface PaymentItem {
@@ -11,6 +12,7 @@ interface PaymentItem {
   method: string;
   tableName: string;
   time: string;
+  createdAt?: string;
   receiptNumber: string | null;
   items?: Array<{
     productName: string;
@@ -71,7 +73,7 @@ function Summary() {
         const json = await res.json();
         setData(json);
 
-        const todayKey = new Date().toISOString().split("T")[0];
+        const todayKey = businessToday();
         if (json.days && json.days[todayKey]) {
           setSelectedDayDetail(json.days[todayKey]);
         } else {
@@ -110,6 +112,7 @@ function Summary() {
   // Vytištění denního souhrnu přímo přes RawBT
   const handlePrintDailySummary = (day: DayData) => {
     printDailySummaryViaRawBT({
+      day: day.date,
       totalAmount: day.total,
       paymentCount: day.count,
       cashAmount: day.cash,
@@ -129,8 +132,8 @@ function Summary() {
         : [];
 
     const [hours, minutes] = payment.time.split(":");
-    const paymentDateTime = new Date(dayDate);
-    if (hours && minutes) {
+    const paymentDateTime = new Date(payment.createdAt ?? dayDate);
+    if (!payment.createdAt && hours && minutes) {
       paymentDateTime.setHours(Number(hours), Number(minutes));
     }
 

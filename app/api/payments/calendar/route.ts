@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { businessDate, businessMonthRange, pragueClock } from "@/lib/businessDay";
 
 export const dynamic = "force-dynamic";
 
@@ -10,16 +11,13 @@ export async function GET(request: Request) {
         const year = parseInt(searchParams.get("year") || String(now.getFullYear()), 10);
         const month = parseInt(searchParams.get("month") || String(now.getMonth() + 1), 10); // 1 - 12
 
-        // Začátek a konec vybraného měsíce
+        // Výdaje: kalendářní měsíc. Tržby: obchodní dny měsíce (směna přes půlnoc patří do dne, kdy začala)
         const startOfMonth = new Date(year, month - 1, 1, 0, 0, 0, 0);
         const endOfMonth = new Date(year, month, 0, 23, 59, 59, 999);
 
         const payments = await prisma.payment.findMany({
             where: {
-                createdAt: {
-                    gte: startOfMonth,
-                    lte: endOfMonth,
-                },
+                createdAt: businessMonthRange(year, month),
                 // Stornované platby se do tržeb nezapočítávají
                 cancelledAt: null,
             },
@@ -62,8 +60,8 @@ export async function GET(request: Request) {
 
         for (const p of payments) {
             const d = new Date(p.createdAt);
-            const dateKey = d.toISOString().split("T")[0]; // YYYY-MM-DD
-            const dayNum = d.getDate();
+            const dateKey = businessDate(d); // YYYY-MM-DD (obchodní den)
+            const dayNum = Number(dateKey.slice(8, 10));
 
             if (p.order?.table?.name === "Personál") {
                 staffTotal += p.amount;
@@ -112,7 +110,8 @@ export async function GET(request: Request) {
                 voucherAmount: p.voucherAmount,
                 method: p.paymentMethod || "CASH",
                 tableName: p.order?.table?.name || "Stůl",
-                time: d.toLocaleTimeString("cs-CZ", { hour: "2-digit", minute: "2-digit" }),
+                time: pragueClock(d),
+                createdAt: d.toISOString(),
                 receiptNumber: (p as any).receiptNumber || `#${p.id}`,
             });
         }
