@@ -3,7 +3,8 @@
 import { use, useEffect, useState, useMemo } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
-import { printReceiptViaRawBT } from "@/lib/printReceipt";
+import { printKitchenOrderViaRawBT, printReceiptViaRawBT } from "@/lib/printReceipt";
+import { isKitchenItem } from "@/lib/kitchen";
 
 
 
@@ -44,6 +45,27 @@ interface TableData {
   reservedName?: string | null;
   reservedTime?: string | null;
   orders: Order[];
+}
+
+// Kolik kusů které položky už šlo na lístku do kuchyně (pamatuje si toto zařízení)
+const KITCHEN_PRINTED_KEY = "kitchen_printed";
+
+function readKitchenPrinted(): Record<number, number> {
+  try {
+    return JSON.parse(localStorage.getItem(KITCHEN_PRINTED_KEY) || "{}");
+  } catch {
+    return {};
+  }
+}
+
+function writeKitchenPrinted(printed: Record<number, number>) {
+  try {
+    // Stačí posledních 500 položek, starší účty už jsou dávno zaplacené
+    const recent = Object.entries(printed).sort(([a], [b]) => Number(b) - Number(a)).slice(0, 500);
+    localStorage.setItem(KITCHEN_PRINTED_KEY, JSON.stringify(Object.fromEntries(recent)));
+  } catch {
+    // Bez localStorage se jen nepamatuje, co už se tisklo
+  }
 }
 
 const CATEGORY_PRIORITY: Record<string, number> = {
@@ -124,6 +146,11 @@ export default function TableDetailPage() {
   const [isMoveModalOpen, setIsMoveModalOpen] = useState(false);
   const [moveGuestName, setMoveGuestName] = useState("");
   const [isMoving, setIsMoving] = useState(false);
+
+  // Lístek do kuchyně: kolik kusů už se tisklo a kolik se má vytisknout teď
+  const [kitchenPrinted, setKitchenPrinted] = useState<Record<number, number>>({});
+  const [isKitchenModalOpen, setIsKitchenModalOpen] = useState(false);
+  const [kitchenQty, setKitchenQty] = useState<Record<number, number>>({});
 
   const loadData = async () => {
     try {
@@ -230,6 +257,55 @@ export default function TableDetailPage() {
 
   const currentOrder = table?.orders?.[0] || null;
   const rawItems = currentOrder?.items || [];
+
+  // Jídla na stole (nápoje do kuchyně nejdou)
+  const foodItems = (products.length > 0 ? rawItems : []).filter((i) =>
+    isKitchenItem({ ...i, product: products.find((p) => p.id === i.productId) })
+  );
+  const unprintedQty = (i: OrderItem) =>
+    i.status === "DONE" ? 0 : Math.max(0, i.quantity - (kitchenPrinted[i.id] || 0));
+  const unprintedTotal = foodItems.reduce((acc, i) => acc + unprintedQty(i), 0);
+  const kitchenQtyTotal = foodItems.reduce((acc, i) => acc + (kitchenQty[i.id] || 0), 0);
+
+  // Když se kus odebere, sníží se i počet vytištěných – znovu přidaný kus je zase nový
+  useEffect(() => {
+    const printed = readKitchenPrinted();
+    for (const i of table?.orders?.[0]?.items || []) {
+      if (printed[i.id] > i.quantity) printed[i.id] = i.quantity;
+    }
+    writeKitchenPrinted(printed);
+    setKitchenPrinted(printed);
+  }, [table]);
+
+  const openKitchenModal = () => {
+    setKitchenQty(Object.fromEntries(foodItems.map((i) => [i.id, unprintedQty(i)])));
+    setIsKitchenModalOpen(true);
+  };
+
+  const handlePrintKitchen = () => {
+    const chosen = foodItems.filter((i) => (kitchenQty[i.id] || 0) > 0);
+    if (chosen.length === 0) return;
+
+    // Stejné jídlo od více hostů = jeden řádek pro kuchaře
+    const merged = new Map<string, { name: string; quantity: number; note?: string | null }>();
+    const printed = readKitchenPrinted();
+    for (const i of chosen) {
+      const qty = kitchenQty[i.id];
+      const key = `${i.productName}|${i.note || ""}`;
+      const row = merged.get(key);
+      if (row) row.quantity += qty;
+      else merged.set(key, { name: i.productName, quantity: qty, note: i.note });
+      printed[i.id] = Math.min(i.quantity, (printed[i.id] || 0) + qty);
+    }
+
+    printKitchenOrderViaRawBT({
+      tableName: table?.name || `Stůl ${tableId}`,
+      items: Array.from(merged.values()),
+    });
+    writeKitchenPrinted(printed);
+    setKitchenPrinted(printed);
+    setIsKitchenModalOpen(false);
+  };
 
   // Hosté u stolu = jména z položek + ručně přidaní (zatím bez položek)
   const guests = useMemo(() => {
@@ -915,8 +991,8 @@ export default function TableDetailPage() {
                 )}
               </div>
 
-              {/* Velká dotyková tlačítka vedle sebe (při výběru navíc Přesunout) */}
-              <div className={`grid gap-2 ${splitMode ? "grid-cols-3" : "grid-cols-2"}`}>
+              {/* Velká dotyková tlačítka vedle sebe (při výběru Přesunout místo Kuchyně) */}
+              <div className="grid gap-2 grid-cols-3">
                 <button
                   type="button"
                   onClick={() => {
@@ -945,6 +1021,21 @@ export default function TableDetailPage() {
                   >
                     <span>🔀</span>
                     <span>Přesunout</span>
+                  </button>
+                )}
+
+                {!splitMode && (
+                  <button
+                    type="button"
+                    onClick={openKitchenModal}
+                    disabled={foodItems.length === 0}
+                    className={`py-3 px-2 rounded-2xl font-black text-sm flex items-center justify-center gap-1.5 transition active:scale-95 cursor-pointer disabled:opacity-30 border-2 ${unprintedTotal > 0
+                      ? "bg-orange-500 hover:bg-orange-400 text-white border-orange-600 shadow-md"
+                      : "bg-slate-100 hover:bg-slate-200 text-slate-800 border-slate-200"
+                      }`}
+                  >
+                    <span>🍳</span>
+                    <span>Kuchyně{unprintedTotal > 0 && ` (${unprintedTotal})`}</span>
                   </button>
                 )}
 
@@ -1400,6 +1491,86 @@ export default function TableDetailPage() {
                 Zavřít
               </button>
             </div>
+          </div>
+        </div>
+      )}
+      {/* Modál: Lístek do kuchyně */}
+      {isKitchenModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-3">
+          <div className="w-full max-w-md max-h-[90vh] flex flex-col rounded-3xl bg-white p-5 shadow-2xl">
+            <div className="flex items-center justify-between mb-3 shrink-0">
+              <h2 className="text-lg font-black text-slate-900">🍳 Lístek do kuchyně</h2>
+              <button
+                type="button"
+                onClick={() => setIsKitchenModalOpen(false)}
+                aria-label="Zavřít"
+                className="w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 font-black text-slate-600 cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="flex-1 min-h-0 overflow-y-auto space-y-2">
+              {foodItems.map((i) => {
+                const qty = kitchenQty[i.id] || 0;
+                const setQty = (n: number) => setKitchenQty((prev) => ({ ...prev, [i.id]: n }));
+                const already = kitchenPrinted[i.id] || 0;
+                return (
+                  <div
+                    key={i.id}
+                    className={`flex items-center justify-between gap-2 rounded-xl border p-2.5 ${qty > 0 ? "border-orange-300 bg-orange-50" : "border-slate-200 bg-slate-50"}`}
+                  >
+                    <div className="min-w-0">
+                      <span className="block font-bold text-sm text-slate-900">{i.productName}</span>
+                      <span className="text-xs font-medium text-slate-500">
+                        {i.status === "DONE"
+                          ? "vydáno"
+                          : already > 0
+                            ? `vytištěno ${already} z ${i.quantity}`
+                            : `na účtu ${i.quantity}×`}
+                        {i.payerName && ` · 👤 ${i.payerName}`}
+                        {i.note && ` · ${i.note}`}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        aria-label="Ubrat"
+                        disabled={qty === 0}
+                        onClick={() => setQty(qty - 1)}
+                        className="w-10 h-10 rounded-lg bg-white border border-slate-300 font-black text-lg text-slate-700 disabled:opacity-30 active:scale-95 cursor-pointer"
+                      >
+                        -
+                      </button>
+                      <span className="w-7 text-center font-black text-lg text-slate-900">{qty}</span>
+                      <button
+                        type="button"
+                        aria-label="Přidat"
+                        disabled={qty >= i.quantity}
+                        onClick={() => setQty(qty + 1)}
+                        className="w-10 h-10 rounded-lg bg-white border border-slate-300 font-black text-lg text-slate-700 disabled:opacity-30 active:scale-95 cursor-pointer"
+                      >
+                        +
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {unprintedTotal === 0 && (
+              <p className="mt-3 text-xs font-bold text-slate-500 shrink-0">
+                Všechno už bylo vytištěno. Pro nový tisk přidej počet tlačítkem +.
+              </p>
+            )}
+            <button
+              type="button"
+              onClick={handlePrintKitchen}
+              disabled={kitchenQtyTotal === 0}
+              className="mt-3 w-full shrink-0 rounded-2xl bg-orange-500 hover:bg-orange-400 disabled:opacity-30 py-4 font-black text-white shadow-md transition active:scale-95 cursor-pointer"
+            >
+              🖨️ Vytisknout ({kitchenQtyTotal} ks)
+            </button>
           </div>
         </div>
       )}

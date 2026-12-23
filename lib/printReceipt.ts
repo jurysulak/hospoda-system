@@ -245,6 +245,53 @@ export function printKitchenSummaryViaRawBT(params: {
   const rawText = lines.join("\n");
   window.location.href = `rawbt:${encodeURIComponent(rawText)}`;
 }
+
+// Lístek do kuchyně – jen jídla (bez cen), velkým písmem, aby se dal přečíst z dálky
+export function printKitchenOrderViaRawBT(params: {
+  tableName: string;
+  items: { name: string; quantity: number; note?: string | null }[];
+}) {
+  const BIG = "\x1b!\x30"; // dvojnásobná šířka i výška = 24 znaků na řádek
+  const NORMAL = "\x1b!\x00";
+  const ascii = (s: string) => stripAccents(s).replace(/[^\x20-\x7E]/g, "");
+
+  // Zalomí text po slovech; další řádky odsadí pod název
+  const wrap = (text: string, indent: string) => {
+    const out: string[] = [];
+    let line = "";
+    for (let word of text.split(/\s+/).filter(Boolean)) {
+      while (word.length > 24 - indent.length) {
+        if (line) out.push(line);
+        line = "";
+        out.push(indent + word.slice(0, 24 - indent.length));
+        word = word.slice(24 - indent.length);
+      }
+      if (line && line.length + 1 + word.length > 24) {
+        out.push(line);
+        line = "";
+      }
+      line = line ? `${line} ${word}` : (out.length ? indent : "") + word;
+    }
+    if (line) out.push(line);
+    return out;
+  };
+
+  const time = new Date().toLocaleTimeString("cs-CZ", { hour: "2-digit", minute: "2-digit" });
+  const lines: string[] = [
+    NORMAL + center("*** KUCHYNE ***"),
+    ...wrap(ascii(params.tableName), "").map((l) => BIG + l),
+    NORMAL + justify("Zadano:", time),
+    doubleDivider,
+  ];
+  for (const item of params.items) {
+    for (const l of wrap(`${item.quantity}x ${ascii(item.name)}`, "   ")) lines.push(BIG + l);
+    if (item.note) for (const l of wrap(`!! ${ascii(item.note)}`, "   ")) lines.push(BIG + l);
+    lines.push(NORMAL + divider);
+  }
+  lines.push("\n\n\n\n");
+  window.location.href = `rawbt:${encodeURIComponent(lines.join("\n"))}`;
+}
+
 // Měsíční souhrn – tržby po dnech, platby, výdaje a prodej podle položek
 export function printMonthlySummaryViaRawBT(params: {
   monthLabel: string; // např. "Prosinec 2026"
